@@ -17,6 +17,15 @@ RUN chmod 755 /usr/local/bin/db-init.sh
 USER postgres
 ENTRYPOINT ["/usr/local/bin/db-init.sh"]
 
+# Generates certs, keys and configs into the stack's volumes on first start (one-shot)
+FROM debian:bookworm-slim AS configinit
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssl \
+ && rm -rf /var/lib/apt/lists/*
+COPY deploy/gen-config.sh deploy/config-init.sh /usr/local/bin/
+RUN chmod 755 /usr/local/bin/gen-config.sh /usr/local/bin/config-init.sh
+ENTRYPOINT ["/usr/local/bin/config-init.sh"]
+
 FROM debian:bookworm-slim AS app
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \

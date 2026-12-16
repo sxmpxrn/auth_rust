@@ -1,30 +1,28 @@
 #!/usr/bin/env bash
-# Generate everything the Docker stack needs, except the image itself:
-#   internal CA + TLS certs, STS signing key, auth-service client key,
-#   sts.toml / auth.toml, and stack.env (secrets to paste into Portainer).
+# Generate the files the services read: internal CA + TLS certs, STS signing key,
+# auth-service client key, sts.toml / auth.toml. Secrets (env vars) come from gen-env.sh.
 #
-# Needs only bash + openssl. Run once, on a trusted machine:
+# The stack runs this itself on first start (config-init service, see config-init.sh).
+# Run it by hand only to prepare config outside Docker:
 #   AUTH_HOSTS="auth.example.local,10.0.0.5" ./deploy/gen-config.sh [out_dir]
 #
 #   AUTH_HOSTS  names/IPs clients use to reach auth-service (comma separated; default auth.local)
 #   STS_ISSUER  `iss` of every token (default https://sts:8443, the in-stack address)
-#   CONFIG_DIR  where out_dir will live on the Docker host (default /opt/auth)
 #
-# The output holds private keys and secrets: never commit it (deploy/out is gitignored).
+# The output holds private keys: never commit it (deploy/out is gitignored).
 set -euo pipefail
 export MSYS_NO_PATHCONV=1   # Git Bash on Windows would mangle "/CN=..."
 
 OUT="${1:-$(dirname "$0")/out}"
 AUTH_HOSTS="${AUTH_HOSTS:-auth.local}"
 STS_ISSUER="${STS_ISSUER:-https://sts:8443}"
-CONFIG_DIR="${CONFIG_DIR:-/opt/auth}"
 DAYS_CA=3650
 DAYS_LEAF=825
 
 case "$STS_ISSUER" in https://*) ;; *) echo "STS_ISSUER must start with https://" >&2; exit 1 ;; esac
 if [ -e "$OUT" ]; then
-  echo "$OUT already exists; refusing to overwrite keys and secrets." >&2
-  echo "Move it away first if you really want new ones (existing data then becomes unreadable)." >&2
+  echo "$OUT already exists; refusing to overwrite keys." >&2
+  echo "Move it away first if you really want new ones (tokens signed with the old keys stop verifying)." >&2
   exit 1
 fi
 command -v openssl >/dev/null || { echo "openssl not found" >&2; exit 1; }
@@ -130,30 +128,13 @@ employee = ["employees:self"]
 hr       = ["employees:self", "employees:read", "employees:write", "employees:pii"]
 EOF
 
-# ---- stack.env: paste into Portainer (Stack > Environment variables > Advanced mode)
-b64() { openssl rand -base64 "$1" | tr -d '\n'; }
-cat >"$OUT/stack.env" <<EOF
-CONFIG_DIR=$CONFIG_DIR
-AUTH_PORT=9443
-POSTGRES_PASSWORD=$(openssl rand -hex 24)
-AUTH_APP_DB_PASSWORD=$(openssl rand -hex 24)
-AUTH_PEPPER=$(b64 32)
-AUTH_HMAC_KEY=$(b64 32)
-AUTH_DATA_KEY=$(b64 32)
-EOF
-
 chmod 700 "$OUT" "$OUT"/ca "$OUT"/sts "$OUT"/auth
-chmod 600 "$OUT"/ca/* "$OUT"/sts/* "$OUT"/auth/* "$OUT/stack.env"
+chmod 600 "$OUT"/ca/* "$OUT"/sts/* "$OUT"/auth/*
 
-cat <<EOF
+cat <<MSG
 Generated in $OUT
-  ca/       internal CA (keep ca.key offline; give ca.crt to clients of auth-service)
-  sts/      -> copy to $CONFIG_DIR/sts on the Docker host
-  auth/     -> copy to $CONFIG_DIR/auth on the Docker host
-  stack.env -> Portainer stack environment variables. BACK IT UP: losing AUTH_PEPPER or
-               AUTH_DATA_KEY means every password must be reset and birth dates are lost.
-
-On the Docker host the containers run as uid 10001:
-  sudo chown -R 10001:10001 $CONFIG_DIR/sts $CONFIG_DIR/auth
-  sudo chmod -R u=rwX,go= $CONFIG_DIR/sts $CONFIG_DIR/auth
-EOF
+  ca/    internal CA (keep ca.key offline; give ca.crt to clients of auth-service)
+  sts/   mount at /etc/sts in the sts container
+  auth/  mount at /etc/auth in the auth-service container
+The containers run as uid 10001: those files must be readable by it.
+MSG

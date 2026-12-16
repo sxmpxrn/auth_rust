@@ -1,8 +1,8 @@
 # Stack for Portainer (Stacks > Add stack > Repository) or `docker compose up -d --build`.
-# Before the first start: run deploy/gen-config.sh, copy its sts/ and auth/ folders to
-# ${CONFIG_DIR} on the Docker host, and load stack.env as the stack's environment variables.
-# Full steps: deploy/README.md
+# Environment variables: generate them with deploy/gen-env.sh. Steps: deploy/README.md
 #
+# Certs, keys and configs are generated inside the stack on the first start (config-init)
+# and kept in volumes, so nothing has to be copied to the Docker host.
 # Run ONE replica of sts and auth-service: the replay cache and per-IP counters are in memory.
 
 name: auth
@@ -37,19 +37,33 @@ services:
       db: { condition: service_healthy }
     networks: [internal]
 
+  # One-shot: creates the internal CA, TLS certs, Ed25519 keys and configs on the first
+  # start, keeps them afterwards. Its log shows the CA certificate clients need.
+  config-init:
+    build: { context: ., target: configinit }
+    image: auth-rust-configinit:latest
+    restart: "no"
+    environment:
+      AUTH_HOSTS: ${AUTH_HOSTS:?set AUTH_HOSTS}
+    volumes:
+      - sts-config:/config/sts
+      - auth-config:/config/auth
+      - ca:/config/ca
+    network_mode: none
+
   sts:
     build: { context: ., target: app }
     image: auth-rust:latest
     restart: unless-stopped
     command: ["sts", "/etc/sts/sts.toml"]
     volumes:
-      - ${CONFIG_DIR:-/opt/auth}/sts:/etc/sts:ro
+      - sts-config:/etc/sts:ro
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    depends_on:
+      config-init: { condition: service_completed_successfully }
     networks: [internal]
-    # Uncomment only if services outside this stack need tokens from the STS:
-    # ports: ["8443:8443"]
 
   auth-service:
     build: { context: ., target: app }
@@ -62,19 +76,24 @@ services:
       AUTH_HMAC_KEY: ${AUTH_HMAC_KEY:?set AUTH_HMAC_KEY}
       AUTH_DATA_KEY: ${AUTH_DATA_KEY:?set AUTH_DATA_KEY}
     volumes:
-      - ${CONFIG_DIR:-/opt/auth}/auth:/etc/auth:ro
+      - auth-config:/etc/auth:ro
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     depends_on:
       db-init: { condition: service_completed_successfully }
+      config-init: { condition: service_completed_successfully }
       sts: { condition: service_started }
     networks: [internal]
     ports:
-      - "${AUTH_PORT:-9443}:9443"
+      # 9444 on the host: Portainer itself usually listens on 9443
+      - "${AUTH_PORT:-9444}:9443"
 
 networks:
   internal: {}
 
 volumes:
   pgdata: {}
+  sts-config: {}
+  auth-config: {}
+  ca: {}

@@ -6,4 +6,4 @@
 
 อ่านวิธีติดตั้งใน README ของแต่ละโฟลเดอร์ (ติดตั้ง STS ก่อน แล้วค่อย auth-service)
 
-Deploy ด้วย Docker / Portainer: ดู `deploy/README.md` (`Dockerfile`, `docker-compose.yml`, `deploy/gen-config.sh`)
+Deploy ผ่านหน้าเว็บ Portainer: ดู `deploy/README.md` (`docker-compose.yml`, สร้าง env ด้วย `deploy/gen-env.sh`)

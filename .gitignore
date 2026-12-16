@@ -11,3 +11,6 @@ secrets.env
 # Real deployment configs; commit the *.example.toml files instead
 sts/sts.toml
 auth-service/auth.toml
+
+# Output of deploy/gen-config.sh (private keys + secrets)
+deploy/out/

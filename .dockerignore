@@ -1,0 +1,8 @@
+**/target
+.git
+deploy/out
+**/*.pem
+**/*.key
+**/*.env
+sts/sts.toml
+auth-service/auth.toml

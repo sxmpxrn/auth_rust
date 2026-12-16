@@ -1,0 +1,33 @@
+[package]
+name = "auth-service"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+aes-gcm = "0.10"
+argon2 = "0.5"
+axum = "0.8"
+axum-server = { version = "0.9", features = ["tls-rustls"] }
+base64 = "0.22"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std", "serde"] }
+dashmap = "6.2.1"
+ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
+hmac = "0.12"
+rand_core = { version = "0.6", features = ["getrandom"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "http2"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "chrono", "macros", "tls-rustls"] }
+sts = { version = "0.1.0", path = "../sts" }
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["full"] }
+toml = "1.2.3"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["json"] }
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+
+[dev-dependencies]
+http-body-util = "0.1.5"
+tower = { version = "0.5.3", features = ["util"] }

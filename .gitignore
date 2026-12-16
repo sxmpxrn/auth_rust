@@ -1,0 +1,13 @@
+# Build output
+target/
+
+# Keys and secrets (secrets come from env only, see CLAUDE.md)
+*.pem
+*.key
+*.env
+.env*
+secrets.env
+
+# Real deployment configs; commit the *.example.toml files instead
+sts/sts.toml
+auth-service/auth.toml

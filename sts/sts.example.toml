@@ -1,0 +1,26 @@
+# issuer = ค่า `iss` ในทุก token (ต้องเป็น https)
+issuer = "https://sts.internal"
+listen = "0.0.0.0:8443"
+
+# ไฟล์แรก = key ที่ใช้เซ็นตอนนี้, ที่เหลือ = key เก่าที่ยังเผยแพร่ใน JWKS ไว้ verify
+signing_keys = ["/etc/sts/keys/2026-12.pem"]
+
+token_ttl_secs = 300          # อายุ access token (1..=3600)
+max_assertion_ttl_secs = 60   # อายุสูงสุดของ client assertion
+clock_skew_secs = 30
+max_delegation_depth = 4      # ความยาวสูงสุดของ act chain
+
+tls_cert = "/etc/sts/tls/cert.pem"
+tls_key  = "/etc/sts/tls/key.pem"
+
+[[clients]]
+id = "orders"
+public_keys = ["<ผลจาก stsctl keygen orders.pem>"]
+# ขอ token ให้ตัวเองเรียก payments ได้ด้วย scope เหล่านี้
+grants = { payments = ["payments:charge", "payments:read"] }
+
+[[clients]]
+id = "payments"
+public_keys = ["<public key ของ payments>"]
+# รับ token จาก orders แล้วแลกเป็น token ไปเรียก ledger "แทน" orders ได้
+exchange = { ledger = ["ledger:write"] }

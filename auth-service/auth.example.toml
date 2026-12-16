@@ -1,0 +1,24 @@
+listen = "0.0.0.0:9443"
+# รหัสผ่าน DB ให้ส่งทาง env DATABASE_URL แทนการเขียนในไฟล์นี้
+# DATABASE_URL=postgres://auth_app:<รหัส>@db.internal:5432/hr?sslmode=require
+
+sts_url    = "https://sts.internal"
+sts_issuer = "https://sts.internal"
+sts_ca_cert = "/etc/auth/internal-ca.crt"   # CA ภายในที่ออก cert ให้ STS
+
+client_id  = "auth-service"                 # ต้องตรงกับ [[clients]] ใน sts.toml
+client_key = "/etc/auth/auth-service.pem"   # stsctl keygen
+audience   = "employee-api"
+
+lockout_threshold = 5          # ผิดกี่ครั้งติดกันถึงล็อก (ล็อก 1, 2, 4 ... สูงสุด 60 นาที)
+work_hours = [7, 20]           # login นอก 07:00–20:00 ถือว่าผิดปกติ (ลบบรรทัดนี้เพื่อปิด)
+tz_offset_secs = 25200         # UTC+7
+trust_proxy_hops = 0           # มี reverse proxy กี่ชั้นหน้า service (0 = ต่อตรง)
+# alert_webhook = "https://hooks.slack.com/services/..."   # รับ JSON {"text": "..."}
+
+tls_cert = "/etc/auth/tls.crt"
+tls_key  = "/etc/auth/tls.key"
+
+[role_scopes]
+employee = ["employees:self"]
+hr       = ["employees:self", "employees:read", "employees:write", "employees:pii"]

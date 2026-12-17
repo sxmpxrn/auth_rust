@@ -9,14 +9,6 @@ COPY auth-service/ auth-service/
 RUN cargo build --release --locked --manifest-path sts/Cargo.toml --bins \
  && cargo build --release --locked --manifest-path auth-service/Cargo.toml --bins
 
-# Runs the SQL migrations + sets the auth_app password (one-shot, see docker-compose.yml)
-FROM postgres:17-bookworm AS dbinit
-COPY auth-service/migrations/ /migrations/
-COPY deploy/db-init.sh /usr/local/bin/db-init.sh
-RUN chmod 755 /usr/local/bin/db-init.sh
-USER postgres
-ENTRYPOINT ["/usr/local/bin/db-init.sh"]
-
 # Generates certs, keys and configs into the stack's volumes on first start (one-shot).
 # Same base as the build stage: already pulled, and it ships openssl (no apt-get needed,
 # so the build works on hosts that can't reach the Debian mirrors).

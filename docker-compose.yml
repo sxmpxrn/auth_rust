@@ -1,6 +1,8 @@
 # Stack for Portainer (Stacks > Add stack > Repository) or `docker compose up -d --build`.
 # Environment variables: generate them with deploy/gen-env.sh. Steps: deploy/README.md
 #
+# Uses an EXISTING PostgreSQL (DB_HOST / DB_PORT / DB_NAME): run the SQL in
+# auth-service/migrations on it first (pgAdmin / DBeaver), as a superuser.
 # Certs, keys and configs are generated inside the stack on the first start (config-init)
 # and kept in volumes, so nothing has to be copied to the Docker host.
 # Run ONE replica of sts and auth-service: the replay cache and per-IP counters are in memory.
@@ -8,35 +10,6 @@
 name: auth
 
 services:
-  db:
-    image: postgres:17-bookworm
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: auth
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    networks: [internal]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d auth"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
-  # One-shot: applies migrations (idempotent) and sets the auth_app password, then exits.
-  db-init:
-    build: { context: ., target: dbinit }
-    image: auth-rust-dbinit:latest
-    restart: "no"
-    environment:
-      PGHOST: db
-      PGDATABASE: auth
-      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
-      AUTH_APP_DB_PASSWORD: ${AUTH_APP_DB_PASSWORD:?set AUTH_APP_DB_PASSWORD}
-    depends_on:
-      db: { condition: service_healthy }
-    networks: [internal]
-
   # One-shot: creates the internal CA, TLS certs, Ed25519 keys and configs on the first
   # start, keeps them afterwards. Its log shows the CA certificate clients need.
   config-init:
@@ -71,7 +44,8 @@ services:
     restart: unless-stopped   # also retries until the STS is reachable at startup
     command: ["auth-service", "/etc/auth/auth.toml"]
     environment:
-      DATABASE_URL: postgres://auth_app:${AUTH_APP_DB_PASSWORD:?set AUTH_APP_DB_PASSWORD}@db:5432/auth
+      # the password must be URL-safe (gen-env.sh makes a hex one); auth_app is the app role from 001_setup.sql
+      DATABASE_URL: postgres://auth_app:${AUTH_APP_DB_PASSWORD:?set AUTH_APP_DB_PASSWORD}@${DB_HOST:?set DB_HOST}:${DB_PORT:-5432}/${DB_NAME:?set DB_NAME}?sslmode=${DB_SSLMODE:-prefer}
       AUTH_PEPPER: ${AUTH_PEPPER:?set AUTH_PEPPER}
       AUTH_HMAC_KEY: ${AUTH_HMAC_KEY:?set AUTH_HMAC_KEY}
       AUTH_DATA_KEY: ${AUTH_DATA_KEY:?set AUTH_DATA_KEY}
@@ -81,7 +55,6 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     depends_on:
-      db-init: { condition: service_completed_successfully }
       config-init: { condition: service_completed_successfully }
       sts: { condition: service_started }
     networks: [internal]
@@ -93,7 +66,6 @@ networks:
   internal: {}
 
 volumes:
-  pgdata: {}
   sts-config: {}
   auth-config: {}
   ca: {}

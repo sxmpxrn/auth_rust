@@ -17,20 +17,18 @@ RUN chmod 755 /usr/local/bin/db-init.sh
 USER postgres
 ENTRYPOINT ["/usr/local/bin/db-init.sh"]
 
-# Generates certs, keys and configs into the stack's volumes on first start (one-shot)
-FROM debian:bookworm-slim AS configinit
-RUN apt-get update \
- && apt-get install -y --no-install-recommends openssl \
- && rm -rf /var/lib/apt/lists/*
+# Generates certs, keys and configs into the stack's volumes on first start (one-shot).
+# Same base as the build stage: already pulled, and it ships openssl (no apt-get needed,
+# so the build works on hosts that can't reach the Debian mirrors).
+FROM rust:1-bookworm AS configinit
 COPY deploy/gen-config.sh deploy/config-init.sh /usr/local/bin/
-RUN chmod 755 /usr/local/bin/gen-config.sh /usr/local/bin/config-init.sh
+RUN chmod 755 /usr/local/bin/gen-config.sh /usr/local/bin/config-init.sh \
+ && openssl version
 ENTRYPOINT ["/usr/local/bin/config-init.sh"]
 
+# No apt-get: TLS roots are compiled in (webpki-roots), and the STS CA comes from config.
 FROM debian:bookworm-slim AS app
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates \
- && rm -rf /var/lib/apt/lists/* \
- && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin auth
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin auth
 COPY --from=build /src/sts/target/release/sts /src/sts/target/release/stsctl /usr/local/bin/
 COPY --from=build /src/auth-service/target/release/auth-service /src/auth-service/target/release/authctl /usr/local/bin/
 USER 10001

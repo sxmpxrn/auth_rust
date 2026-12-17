@@ -1,4 +1,6 @@
-# Stack for Portainer (Stacks > Add stack > Repository) or `docker compose up -d --build`.
+# Stack for Portainer (Stacks > Add stack > Repository) or `docker compose up -d`.
+# Images are built by GitHub Actions (.github/workflows/docker.yml) and pulled from ghcr.io,
+# so nothing is built on the Docker host. IMAGE_TAG pins a commit sha (default: latest).
 # Environment variables: generate them with deploy/gen-env.sh. Steps: deploy/README.md
 #
 # Uses an EXISTING PostgreSQL (DB_HOST / DB_PORT / DB_NAME): run the SQL in
@@ -13,8 +15,8 @@ services:
   # One-shot: creates the internal CA, TLS certs, Ed25519 keys and configs on the first
   # start, keeps them afterwards. Its log shows the CA certificate clients need.
   config-init:
-    build: { context: ., target: configinit }
-    image: auth-rust-configinit:latest
+    image: ghcr.io/sxmpxrn/auth-rust-configinit:${IMAGE_TAG:-latest}
+    pull_policy: always
     restart: "no"
     environment:
       AUTH_HOSTS: ${AUTH_HOSTS:?set AUTH_HOSTS}
@@ -25,8 +27,8 @@ services:
     network_mode: none
 
   sts:
-    build: { context: ., target: app }
-    image: auth-rust:latest
+    image: ghcr.io/sxmpxrn/auth-rust:${IMAGE_TAG:-latest}
+    pull_policy: always
     restart: unless-stopped
     command: ["sts", "/etc/sts/sts.toml"]
     volumes:
@@ -39,8 +41,8 @@ services:
     networks: [internal]
 
   auth-service:
-    build: { context: ., target: app }
-    image: auth-rust:latest
+    image: ghcr.io/sxmpxrn/auth-rust:${IMAGE_TAG:-latest}
+    pull_policy: always
     restart: unless-stopped   # also retries until the STS is reachable at startup
     command: ["auth-service", "/etc/auth/auth.toml"]
     environment:

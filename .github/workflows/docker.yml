@@ -1,0 +1,58 @@
+# Build the images on every push to main and publish them to GitHub Container Registry.
+# Portainer then only pulls them: building through a Portainer Agent fails (BuildKit can't
+# pass through the agent), and the Docker host needs no Rust toolchain or crates.io access.
+name: docker
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push app image (sts, auth-service, stsctl, authctl)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: app
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/sxmpxrn/auth-rust:latest
+            ghcr.io/sxmpxrn/auth-rust:${{ github.sha }}
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,scope=app,mode=max
+
+      - name: Build and push config-init image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: configinit
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/sxmpxrn/auth-rust-configinit:latest
+            ghcr.io/sxmpxrn/auth-rust-configinit:${{ github.sha }}
+          cache-from: type=gha,scope=configinit
+          cache-to: type=gha,scope=configinit,mode=max

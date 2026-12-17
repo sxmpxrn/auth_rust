@@ -4,6 +4,9 @@
 stack นี้ **ไม่ได้สร้าง DB เอง** แต่ต่อ PostgreSQL ที่มีอยู่แล้ว (เช่นบน `Databaseserver` 192.168.30.10)
 ส่วน cert, key และ config จะถูกสร้างใน stack เองตอน start ครั้งแรก และเก็บไว้ใน volume
 
+image ถูก build บน GitHub Actions ทุกครั้งที่ push ขึ้น `main` แล้วเก็บไว้ที่ `ghcr.io/sxmpxrn/auth-rust`
+Portainer แค่ดึง image มาใช้ ไม่ได้ build เอง (build ผ่าน Portainer Agent ไม่ได้ และ server ไม่ต้องมีเครื่องมือ Rust)
+
 | service | ทำอะไร |
 |---|---|
 | `config-init` | ครั้งแรก: สร้าง CA ภายใน, TLS cert, signing key, client key, `sts.toml`, `auth.toml` ครั้งต่อไป: ใช้ของเดิม แล้วจบ |
@@ -13,6 +16,13 @@ stack นี้ **ไม่ได้สร้าง DB เอง** แต่ต�
 ห้ามเพิ่ม replicas ของ `sts` หรือ `auth-service` เพราะ replay cache และตัวนับต่อ IP อยู่ใน memory
 
 แนะนำให้ deploy stack นี้บน environment **webserver** (192.168.30.11) แล้วให้ต่อ DB บน **Databaseserver** (192.168.30.10)
+
+## 0) ตรวจว่า image พร้อม (หลัง push ทุกครั้ง)
+
+1. เปิด https://github.com/sxmpxrn/auth_rust/actions ต้องเห็น workflow **docker** ของ commit ล่าสุดเป็น ✅ (ใช้เวลาราว 10–15 นาทีในครั้งแรก)
+2. ครั้งแรกครั้งเดียว: เปิด https://github.com/sxmpxrn?tab=packages เข้าไปที่ package `auth-rust` และ `auth-rust-configinit`
+   → **Package settings** → **Change visibility** → **Public**
+   (ถ้าไม่อยากเปิด public ให้เพิ่ม registry `ghcr.io` ใน Portainer → Registries ด้วย GitHub token ที่มีสิทธิ์ `read:packages` แทน)
 
 ## 1) เตรียม DB (บน Databaseserver ทำครั้งเดียว)
 
@@ -62,9 +72,9 @@ $authHost='192.168.30.11'; $dbHost='192.168.30.10'; $dbName='auth'; function New
    - Repository reference: `refs/heads/main`
    - Compose path: `docker-compose.yml`
 4. **Environment variables** → **Load variables from .env file** เลือก `stack.env` (หรือ Advanced mode แล้ววาง)
-5. กด **Deploy the stack** ครั้งแรกจะ build image จากโค้ด ใช้เวลา 5–20 นาที
+5. กด **Deploy the stack** จะดึง image จาก ghcr.io ใช้เวลาราว 1–2 นาที
 
-ถ้าแก้โค้ดแล้ว push ใหม่ ต้องให้ Source ดึงโค้ดใหม่ก่อน ไม่อย่างนั้น Portainer จะ build จากโค้ดเก่า
+ถ้าแก้ `docker-compose.yml` แล้ว push ใหม่ ต้องให้ Source ดึงโค้ดใหม่ก่อน ไม่อย่างนั้น Portainer จะใช้ไฟล์ compose เก่า
 
 ## 4) ตรวจผล (เมนู Containers)
 
@@ -102,7 +112,8 @@ curl บน Windows ต้องเพิ่ม `--ssl-no-revoke` เพรา�
 
 ## งานดูแล
 
-- **อัปเดตโค้ด:** push ขึ้น GitHub → ให้ Source ดึงโค้ดใหม่ → Stacks → `auth` → **Pull and redeploy**
+- **อัปเดตโค้ด:** push ขึ้น GitHub → รอ workflow **docker** เป็น ✅ → Stacks → `auth` → **Pull and redeploy** (ติ๊ก re-pull image)
+- **ย้อนเวอร์ชัน:** ตั้ง `IMAGE_TAG=<commit sha เต็ม>` ใน Environment variables ของ stack แล้ว redeploy
 - **ตรวจว่า log ถูกแก้ไหม:** Console ของ `auth-auth-service-1` → `authctl verify-log`
 - **migration ใหม่ (00N_*.sql):** รันบน DB ด้วย pgAdmin ก่อน redeploy
 - **เปลี่ยน AUTH_HOSTS ภายหลัง:** ลบ volume `auth_sts-config`, `auth_auth-config`, `auth_ca` แล้ว redeploy token เดิมจะใช้ไม่ได้ และต้องแจก `ca.crt` ใหม่ (ข้อมูลใน DB ไม่หาย)

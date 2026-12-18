@@ -1,7 +1,7 @@
 # Deploy ผ่านหน้าเว็บ Portainer
 
 ทำผ่านหน้าเว็บ Portainer ได้ทั้งหมด ไม่ต้อง SSH หรือคัดลอกไฟล์ขึ้น host
-stack นี้ **ไม่ได้สร้าง DB เอง** แต่ต่อ PostgreSQL ที่มีอยู่แล้ว (เช่นบน `Databaseserver` 192.168.30.10)
+stack นี้ **ไม่ได้สร้าง DB เอง** แต่ต่อ PostgreSQL ที่มีอยู่แล้ว (บน `Databaseserver` ที่ 192.168.20.10 วง db-net)
 ส่วน cert, key และ config จะถูกสร้างใน stack เองตอน start ครั้งแรก และเก็บไว้ใน volume
 
 image ถูก build บน GitHub Actions ทุกครั้งที่ push ขึ้น `main` แล้วเก็บไว้ที่ `ghcr.io/sxmpxrn/auth-rust`
@@ -15,14 +15,19 @@ Portainer แค่ดึง image มาใช้ ไม่ได้ build เ�
 
 ห้ามเพิ่ม replicas ของ `sts` หรือ `auth-service` เพราะ replay cache และตัวนับต่อ IP อยู่ใน memory
 
-แนะนำให้ deploy stack นี้บน environment **webserver** (192.168.30.11) แล้วให้ต่อ DB บน **Databaseserver** (192.168.30.10)
+แนะนำให้ deploy stack นี้บน environment **webserver** (192.168.30.11) แล้วให้ต่อ DB บน **Databaseserver** ผ่านวง db-net (192.168.20.10)
+
+คู่มือใช้งานสำหรับทีม (API, งาน HR, งานดูแล, แก้ปัญหา) อยู่ที่ [`docs/MANUAL.md`](../docs/MANUAL.md)
 
 ## 0) ตรวจว่า image พร้อม (หลัง push ทุกครั้ง)
 
 1. เปิด https://github.com/sxmpxrn/auth_rust/actions ต้องเห็น workflow **docker** ของ commit ล่าสุดเป็น ✅ (ใช้เวลาราว 10–15 นาทีในครั้งแรก)
-2. ครั้งแรกครั้งเดียว: เปิด https://github.com/sxmpxrn?tab=packages เข้าไปที่ package `auth-rust` และ `auth-rust-configinit`
-   → **Package settings** → **Change visibility** → **Public**
-   (ถ้าไม่อยากเปิด public ให้เพิ่ม registry `ghcr.io` ใน Portainer → Registries ด้วย GitHub token ที่มีสิทธิ์ `read:packages` แทน)
+2. package `auth-rust` และ `auth-rust-configinit` เป็น Public อยู่แล้ว Portainer ดึงได้โดยไม่ต้อง login
+3. webserver ต้องออกเน็ตไปที่ `ghcr.io`, `github.com` และ `*.githubusercontent.com` ได้ โดย firewall ต้องไม่บล็อกหรือดัก HTTPS ของโดเมนเหล่านี้ ทดสอบบน webserver:
+   ```bash
+   curl -sS -o /dev/null -w '%{http_code}\n' https://ghcr.io/v2/     # ต้องได้ 401
+   ```
+   ถ้าได้ error เรื่อง certificate ให้ดู "แก้ปัญหา" ใน `docs/MANUAL.md` หัวข้อ 3.7
 
 ## 1) เตรียม DB (บน Databaseserver ทำครั้งเดียว)
 
@@ -37,19 +42,19 @@ Portainer แค่ดึง image มาใช้ ไม่ได้ build เ�
    ถ้ารัน `001_setup.sql` ซ้ำภายหลัง รหัสจะถูกรีเซ็ตเป็นค่า CHANGE_ME ต้องรันคำสั่งนี้อีกรอบ
 
 ตรวจด้วยว่า webserver ต่อ DB ได้:
-- container ของ PostgreSQL บน Databaseserver ต้อง publish port (เช่น `5432:5432`)
-- `pg_hba.conf` ต้องอนุญาต `auth_app` จาก 192.168.30.11 (ใช้ `scram-sha-256`)
-- firewall ระหว่างสองเครื่องเปิด port นั้น
+- container ของ PostgreSQL บน Databaseserver publish port ไว้ที่ `192.168.20.10:5432` (วง db-net) ไม่ใช่ 192.168.30.10
+- `pg_hba.conf` ต้องอนุญาต `auth_app` จาก webserver ฝั่ง db-net คือ 192.168.20.11 (ใช้ `scram-sha-256`)
+- ทดสอบจาก webserver: `timeout 3 bash -c '</dev/tcp/192.168.20.10/5432' && echo OPEN || echo CLOSED`
 
 ## 2) สร้าง environment variables (ในเครื่องตัวเอง)
 
 **PowerShell** (แก้ 3 ค่าแรกก่อนรัน: IP ที่ใช้เรียก auth-service, host ของ DB, ชื่อ database):
 
 ```powershell
-$authHost='192.168.30.11'; $dbHost='192.168.30.10'; $dbName='auth'; function New-RandomBytes($n) { $b = New-Object byte[] $n; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); return ,$b }; function New-Hex { ([BitConverter]::ToString((New-RandomBytes 24))).Replace('-','').ToLower() }; function New-B64 { [Convert]::ToBase64String((New-RandomBytes 32)) }; $f = Join-Path ([Environment]::GetFolderPath('Desktop')) 'stack.env'; "AUTH_HOSTS=$authHost`nAUTH_PORT=9444`nDB_HOST=$dbHost`nDB_PORT=5432`nDB_NAME=$dbName`nDB_SSLMODE=prefer`nAUTH_APP_DB_PASSWORD=$(New-Hex)`nAUTH_PEPPER=$(New-B64)`nAUTH_HMAC_KEY=$(New-B64)`nAUTH_DATA_KEY=$(New-B64)" | Set-Content -Encoding ascii $f; "saved: $f"
+$authHost='192.168.30.11'; $dbHost='192.168.20.10'; $dbName='auth'; function New-RandomBytes($n) { $b = New-Object byte[] $n; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); return ,$b }; function New-Hex { ([BitConverter]::ToString((New-RandomBytes 24))).Replace('-','').ToLower() }; function New-B64 { [Convert]::ToBase64String((New-RandomBytes 32)) }; $f = Join-Path ([Environment]::GetFolderPath('Desktop')) 'stack.env'; "AUTH_HOSTS=$authHost`nAUTH_PORT=9444`nDB_HOST=$dbHost`nDB_PORT=5432`nDB_NAME=$dbName`nDB_SSLMODE=prefer`nAUTH_APP_DB_PASSWORD=$(New-Hex)`nAUTH_PEPPER=$(New-B64)`nAUTH_HMAC_KEY=$(New-B64)`nAUTH_DATA_KEY=$(New-B64)" | Set-Content -Encoding ascii $f; "saved: $f"
 ```
 
-หรือ **Git Bash**: `./deploy/gen-env.sh 192.168.30.11 192.168.30.10 auth > stack.env`
+หรือ **Git Bash**: `./deploy/gen-env.sh 192.168.30.11 192.168.20.10 auth > stack.env`
 
 | ตัวแปร | ความหมาย |
 |---|---|
@@ -85,9 +90,9 @@ $authHost='192.168.30.11'; $dbHost='192.168.30.10'; $dbName='auth'; function New
 | `auth-auth-service-1` | running | `auth-service listening (TLS)` |
 
 ถ้า `auth-service` restart วนไม่หยุด ให้ดู Logs:
-- ต่อ DB ไม่ได้ / timeout → ตรวจ `DB_HOST`, `DB_PORT`, firewall, `pg_hba.conf`
+- `PoolTimedOut` / ต่อ DB ไม่ได้ → ตรวจ `DB_HOST` (ต้องเป็น `192.168.20.10`), `DB_PORT`, firewall, `pg_hba.conf`
 - `password authentication failed` → รหัส `auth_app` บน DB ไม่ตรงกับ `AUTH_APP_DB_PASSWORD`
-- `relation ... does not exist` → ยังไม่ได้รัน migration ในขั้นที่ 1
+- `relation ... does not exist` หรือ `column "role" ... does not exist` → ยังไม่ได้รัน migration ในขั้นที่ 1 (001 หรือ 002)
 - ต่อ STS ไม่ได้ช่วงแรก → ปกติ รอสักครู่จะต่อได้เอง
 
 **เอา CA certificate:** เปิด Logs ของ `auth-config-init-1` แล้วคัดลอกตั้งแต่ `-----BEGIN CERTIFICATE-----` ถึง `-----END CERTIFICATE-----` บันทึกเป็น `ca.crt` ในเครื่องที่จะเรียก auth-service (cert นี้เปิดเผยได้)
@@ -100,6 +105,8 @@ $authHost='192.168.30.11'; $dbHost='192.168.30.10'; $dbName='auth'; function New
 authctl create-hr HR-001 ชื่อ นามสกุล 1990-01-01 username
 ```
 
+username ต้องเป็นตัวพิมพ์เล็ก (`a-z 0-9 . _ -`) หรือรันจาก SSH ของ webserver ด้วย `docker exec auth-auth-service-1 authctl create-hr ...`
+
 จะได้รหัสผ่านชั่วคราว ต้องเปลี่ยนตอน login ครั้งแรก (`POST /password/change`)
 
 ## 6) ทดสอบ
@@ -109,6 +116,8 @@ curl --cacert ca.crt https://192.168.30.11:9444/healthz        # ok
 ```
 
 curl บน Windows ต้องเพิ่ม `--ssl-no-revoke` เพราะ CA ภายในไม่มีรายการเพิกถอน cert (CRL)
+
+ทดสอบครบ flow (login, เปลี่ยนรหัส, ข้อมูลพนักงาน) ตามตัวอย่างใน `docs/MANUAL.md` หัวข้อ 2.5–2.6
 
 ## งานดูแล
 

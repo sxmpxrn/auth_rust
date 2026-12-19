@@ -5,11 +5,12 @@ use crate::{
     audit::{self, Event},
     crypto::{check_password_policy, random_password, username_hmac, DataCipher, Passwords},
     guard::{Guard, Trigger, Verdict},
+    proxy::{client_ip, TrustedProxies},
     sts_client::StsClient,
 };
 use axum::{
     extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, State},
-    http::{header, request::Parts, HeaderMap, HeaderValue, StatusCode},
+    http::{header, request::Parts, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -32,8 +33,8 @@ pub struct Policy {
     /// local working hours [start, end) for off-hours detection; None = disabled
     pub work_hours: Option<(u32, u32)>,
     pub tz_offset_secs: i32,
-    /// number of trusted reverse proxies in front of us (0 = use socket address)
-    pub trust_proxy_hops: usize,
+    /// reverse proxies whose X-Forwarded-For / X-Real-IP we believe (empty = use the socket address)
+    pub trusted_proxies: TrustedProxies,
 }
 
 pub struct App {
@@ -137,28 +138,15 @@ pub struct Meta {
 impl FromRequestParts<Arc<App>> for Meta {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, app: &Arc<App>) -> Result<Self, Self::Rejection> {
-        let sock = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
-        let ip = client_ip(&parts.headers, sock, app.policy.trust_proxy_hops)
+        let peer = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|c| c.0.ip())
             .ok_or_else(|| ApiError::Internal("cannot determine client ip".into()))?;
+        let ip = client_ip(&parts.headers, peer, &app.policy.trusted_proxies);
         let user_agent = parts.headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(str::to_string);
         Ok(Meta { ip, user_agent })
     }
-}
-
-/// With N trusted proxies, the real client is the N-th address from the RIGHT of
-/// X-Forwarded-For (entries further left are client-controlled and can be forged).
-fn client_ip(h: &HeaderMap, sock: Option<IpAddr>, hops: usize) -> Option<IpAddr> {
-    if hops == 0 {
-        return sock;
-    }
-    let xff: Vec<&str> = h
-        .get_all("x-forwarded-for")
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(','))
-        .map(str::trim)
-        .collect();
-    xff.len().checked_sub(hops).and_then(|i| xff[i].parse().ok()).or(sock)
 }
 
 // ------------------------------------------------------------------ caller (bearer token)

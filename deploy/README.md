@@ -126,7 +126,7 @@ curl บน Windows ต้องเพิ่ม `--ssl-no-revoke` เพรา�
 - **ตรวจว่า log ถูกแก้ไหม:** Console ของ `auth-auth-service-1` → `authctl verify-log`
 - **migration ใหม่ (00N_*.sql):** รันบน DB ด้วย pgAdmin ก่อน redeploy
 - **เปลี่ยน AUTH_HOSTS ภายหลัง:** ลบ volume `auth_sts-config`, `auth_auth-config`, `auth_ca` แล้ว redeploy token เดิมจะใช้ไม่ได้ และต้องแจก `ca.crt` ใหม่ (ข้อมูลใน DB ไม่หาย)
-- **มี reverse proxy อยู่หน้า auth-service:** ตั้ง `trust_proxy_hops` ใน `auth.toml` (ใน volume `auth_auth-config`) ให้ตรงจำนวนชั้น แล้ว restart
+- **มี reverse proxy อยู่หน้า auth-service** (เช่น nginx ของเว็บ): ตั้ง `AUTH_TRUSTED_PROXIES` ใน Environment variables ของ stack ดู `docs/MANUAL.md` หัวข้อ 3.8
 - **cert หมดอายุ:** cert ของ server อายุ 825 วัน CA อายุ 10 ปี
 - **หมุน signing key ของ STS:** ดู `sts/README.md` หัวข้อ Key rotation
 

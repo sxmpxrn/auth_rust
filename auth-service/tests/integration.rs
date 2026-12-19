@@ -9,18 +9,21 @@ use auth_service::{
     audit::{verify_chain, ChainStatus},
     crypto::{DataCipher, Passwords},
     guard::{Guard, GuardConfig},
+    proxy::TrustedProxies,
     sts_client::StsClient,
 };
-use axum::{body::Body, http::Request, Router};
+use axum::{body::Body, extract::ConnectInfo, http::Request, Router};
 use chrono::NaiveDate;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 use sts::{config, jwt::b64e, keys, replay::ReplayCache};
 use tower::ServiceExt;
 use uuid::Uuid;
 
 const ISS: &str = "https://sts.test";
+/// Every test request arrives from this "reverse proxy", which passes the client in X-Forwarded-For.
+const PROXY: &str = "127.0.0.1";
 
 struct T {
     router: Router,
@@ -73,7 +76,7 @@ user_grants = {{ employee-api = ["employees:self", "employees:read", "employees:
             lockout_threshold: 5,
             work_hours: None,
             tz_offset_secs: 7 * 3600,
-            trust_proxy_hops: 1, // tests choose the client IP via X-Forwarded-For
+            trusted_proxies: TrustedProxies::parse([PROXY]).unwrap(), // tests choose the client IP via X-Forwarded-For
         },
     });
     T { router: router(app.clone()), app }
@@ -90,7 +93,15 @@ fn rand_ip() -> String {
 
 impl T {
     async fn call(&self, method: &str, path: &str, ip: &str, token: Option<&str>, body: Option<Value>) -> (u16, Value) {
-        let mut b = Request::builder().method(method).uri(path).header("x-forwarded-for", ip).header("user-agent", "it-test");
+        self.call_from(PROXY, Some(ip), method, path, token, body).await
+    }
+
+    /// Request whose TCP peer is `peer`, optionally carrying `X-Forwarded-For: xff`.
+    async fn call_from(&self, peer: &str, xff: Option<&str>, method: &str, path: &str, token: Option<&str>, body: Option<Value>) -> (u16, Value) {
+        let mut b = Request::builder().method(method).uri(path).header("user-agent", "it-test");
+        if let Some(x) = xff {
+            b = b.header("x-forwarded-for", x);
+        }
         if let Some(t) = token {
             b = b.header("authorization", format!("Bearer {t}"));
         }
@@ -98,6 +109,8 @@ impl T {
             Some(v) => b.header("content-type", "application/json").body(Body::from(v.to_string())).unwrap(),
             None => b.body(Body::empty()).unwrap(),
         };
+        let mut req = req;
+        req.extensions_mut().insert(ConnectInfo(SocketAddr::new(peer.parse().unwrap(), 40000)));
         let resp = self.router.clone().oneshot(req).await.unwrap();
         let status = resp.status().as_u16();
         assert_eq!(resp.headers().get("cache-control").unwrap(), "no-store");
@@ -497,4 +510,39 @@ async fn rejected_token_rows_are_capped_per_ip() {
         assert_eq!(st, 401);
     }
     assert_eq!(t.by_ip(&attacker, "token_rejected").await.len(), GuardConfig::default().max_logged_per_key);
+}
+
+#[tokio::test]
+async fn forwarded_for_only_believed_from_trusted_proxy() {
+    let t = setup().await;
+
+    // a client talking to us directly cannot dodge per-IP limits by inventing X-Forwarded-For
+    let direct = rand_ip();
+    for _ in 0..10 {
+        let fake = rand_ip();
+        let body = json!({"username": uniq("victim"), "password": "Summer2026!!!"});
+        t.call_from(&direct, Some(&fake), "POST", "/login", None, Some(body)).await;
+    }
+    let body = json!({"username": uniq("victim"), "password": "Summer2026!!!"});
+    let (st, _) = t.call_from(&direct, Some(&rand_ip()), "POST", "/login", None, Some(body)).await;
+    assert_eq!(st, 429, "spraying from one peer must be blocked whatever XFF says");
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM auth_events WHERE event='ip_blocked' AND host(ip)=$1")
+        .bind(&direct).fetch_one(&t.app.db).await.unwrap();
+    assert_eq!(n, 1);
+
+    // behind the trusted proxy, the nearest non-proxy hop is the client; entries the
+    // client wrote further left are ignored
+    let ip = rand_ip();
+    let (id, u, p) = t.user("employee", &ip).await;
+    let forged = format!("6.6.6.6, {ip}");
+    let body = json!({"username": u, "password": p});
+    let (st, b) = t.call_from(PROXY, Some(&forged), "POST", "/login", None, Some(body)).await;
+    assert_eq!(st, 200, "{b}");
+    let ips: Vec<String> = sqlx::query_scalar("SELECT host(ip) FROM auth_events WHERE employee_id = $1 AND event = 'login_success'")
+        .bind(id).fetch_all(&t.app.db).await.unwrap();
+    assert_eq!(ips, vec![ip]);
+
+    // proxy without any forwarding header: counted as the proxy itself
+    let (st, _) = t.call_from(PROXY, None, "GET", "/healthz", None, None).await;
+    assert_eq!(st, 200);
 }

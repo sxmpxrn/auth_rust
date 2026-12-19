@@ -51,6 +51,8 @@ services:
       AUTH_PEPPER: ${AUTH_PEPPER:?set AUTH_PEPPER}
       AUTH_HMAC_KEY: ${AUTH_HMAC_KEY:?set AUTH_HMAC_KEY}
       AUTH_DATA_KEY: ${AUTH_DATA_KEY:?set AUTH_DATA_KEY}
+      # IPs/CIDRs of reverse proxies (e.g. the web app's nginx) whose X-Forwarded-For is believed; empty = none
+      AUTH_TRUSTED_PROXIES: ${AUTH_TRUSTED_PROXIES:-}
     volumes:
       - auth-config:/etc/auth:ro
     read_only: true

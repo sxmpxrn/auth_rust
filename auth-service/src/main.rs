@@ -4,6 +4,7 @@ use auth_service::{
     config::Config,
     crypto::{DataCipher, Passwords, Secrets},
     guard::{Guard, GuardConfig},
+    proxy::TrustedProxies,
     sts_client::StsClient,
 };
 use ed25519_dalek::{pkcs8::DecodePrivateKey, SigningKey};
@@ -18,6 +19,18 @@ async fn main() -> Result<(), Error> {
     let path = std::env::args().nth(1).unwrap_or_else(|| "auth.toml".into());
     let cfg: Config = toml::from_str(&std::fs::read_to_string(&path)?)?;
     let secrets = Secrets::from_env()?;
+    if cfg.trust_proxy_hops != 0 {
+        return Err("trust_proxy_hops is no longer supported (it let clients forge their IP); \
+                    set trusted_proxies = [\"<proxy IP or CIDR>\"] instead".into());
+    }
+    let env_proxies = std::env::var("AUTH_TRUSTED_PROXIES").unwrap_or_default();
+    let trusted_proxies = TrustedProxies::parse(cfg.trusted_proxies.iter().map(String::as_str).chain([env_proxies.as_str()]))
+        .map_err(|e| format!("trusted_proxies / AUTH_TRUSTED_PROXIES: {e}"))?;
+    if trusted_proxies.is_empty() {
+        info!("no trusted proxies: client IP = TCP peer address");
+    } else {
+        info!(%trusted_proxies, "trusting X-Forwarded-For / X-Real-IP from these proxies only");
+    }
 
     let db_url = std::env::var("DATABASE_URL").ok().or(cfg.database_url.clone()).ok_or("DATABASE_URL not set")?;
     let db = sqlx::postgres::PgPoolOptions::new().max_connections(20).connect(&db_url).await?;
@@ -47,7 +60,7 @@ async fn main() -> Result<(), Error> {
             lockout_threshold: cfg.lockout_threshold,
             work_hours: cfg.work_hours.map(|[a, b]| (a, b)),
             tz_offset_secs: cfg.tz_offset_secs,
-            trust_proxy_hops: cfg.trust_proxy_hops,
+            trusted_proxies,
         },
     });
 

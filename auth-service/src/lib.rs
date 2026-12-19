@@ -6,4 +6,5 @@ pub mod audit;
 pub mod config;
 pub mod crypto;
 pub mod guard;
+pub mod proxy;
 pub mod sts_client;

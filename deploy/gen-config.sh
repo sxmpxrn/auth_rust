@@ -116,8 +116,9 @@ audience   = "employee-api"
 lockout_threshold = 5
 work_hours = [7, 20]
 tz_offset_secs = 25200
-# set to the number of reverse proxies in front of auth-service, or per-IP limits count the proxy
-trust_proxy_hops = 0
+# reverse proxies in front of auth-service (IPs/CIDRs); only they may set the client IP via
+# X-Forwarded-For. In the stack, set env AUTH_TRUSTED_PROXIES instead of editing this file.
+trusted_proxies = []
 # alert_webhook = "https://hooks.slack.com/services/..."
 
 tls_cert = "/etc/auth/tls.crt"

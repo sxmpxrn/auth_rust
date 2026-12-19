@@ -89,6 +89,8 @@ cert ของ server ออกให้ `192.168.100.130`, `192.168.30.11`, `au
 | เครื่องหนึ่ง (IP) ใส่ผิด 20 ครั้งใน 10 นาที หรือลองหลายบัญชี | IP นั้นถูกบล็อก 15 นาที |
 | ส่งคำขอถี่เกิน 30 ครั้งต่อนาที | ได้ 429 ให้รอสักครู่ |
 
+"IP" ในตารางคือ IP ของเครื่องผู้ใช้ ถ้าเว็บเรียก auth ผ่าน proxy ต้องตั้งค่าตามหัวข้อ 3.8 ก่อน ไม่อย่างนั้นทุกคนจะถูกนับเป็น IP เดียวกัน
+
 ระบบตอบข้อความเดียวกันทุกกรณีที่ login ไม่ผ่าน คือ "username หรือรหัสผ่านไม่ถูกต้อง หรือบัญชีถูกระงับชั่วคราว" เพื่อไม่ให้คนนอกเดาได้ว่ามี username นี้อยู่หรือไม่ ถ้าลืมรหัสหรือโดนล็อก ให้ติดต่อ HR เพื่อรีเซ็ต
 
 ### 1.6 งานของ HR
@@ -307,6 +309,7 @@ curl -sk https://localhost:9444/healthz
 | `AUTH_PORT`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_SSLMODE` | ✅ แก้ใน Portainer แล้วกด Update the stack |
 | `AUTH_APP_DB_PASSWORD` | ⚠️ ต้องรัน `ALTER ROLE auth_app WITH PASSWORD '...'` บน DB ให้ตรงกันด้วย |
 | `AUTH_HOSTS` | ⚠️ ต้องสร้าง config ใหม่ ดูหัวข้อ 3.6 |
+| `AUTH_TRUSTED_PROXIES` | ✅ IP ของ proxy ที่เชื่อถือ (ดูหัวข้อ 3.8) แก้แล้วกด Update the stack |
 | `AUTH_PEPPER`, `AUTH_HMAC_KEY`, `AUTH_DATA_KEY` | ❌ **ห้ามแก้** ถ้าแก้ ทุกคนจะ login ไม่ได้ และวันเกิดที่เข้ารหัสไว้จะอ่านไม่ได้อีกเลย |
 
 ### 3.5 สำรองข้อมูล (สำคัญ)
@@ -363,7 +366,45 @@ curl -sk https://localhost:9444/healthz
 | curl บน Windows: `revocation status is unknown` | CA ภายในไม่มีรายการเพิกถอน cert (CRL) | เพิ่ม `--ssl-no-revoke` |
 | `authctl create-hr` ไม่ผ่านเพราะ username | username มีตัวพิมพ์ใหญ่ | ใช้ตัวพิมพ์เล็กเท่านั้น |
 
-### 3.8 แจ้งเตือนความปลอดภัย
+### 3.8 เว็บที่เรียก auth ผ่าน proxy (`AUTH_TRUSTED_PROXIES`)
+
+ถ้าเว็บส่ง request ไปที่ auth ผ่าน proxy เช่น nginx ใน container หรือ Vite ตอน dev auth-service จะเห็นผู้ใช้ทุกคนมาจาก IP ของ proxy ตัวเดียว ผลคือกติกาที่นับต่อ IP (หัวข้อ 1.5) จะนับทุกคนรวมกัน:
+- คนพิมพ์รหัสผิดรวมกัน 20 ครั้งใน 10 นาที → บล็อกทุกคน 15 นาที
+- เรียกรวมกันเกิน 30 ครั้งต่อนาที → ทุกคนได้ 429
+- การแจ้งเตือน "login จาก IP ใหม่" และ "password spraying" ใช้ไม่ได้
+
+แก้ด้วยการบอก auth-service ว่า proxy ตัวไหนเชื่อถือได้ แล้ว auth-service จะอ่าน IP จริงของผู้ใช้จาก header `X-Forwarded-For` (หรือ `X-Real-IP`) **เฉพาะ request ที่มาจาก IP ของ proxy นั้น** ถ้าส่งมาจากเครื่องอื่น header เหล่านี้จะถูกเมิน จึงปลอม IP ไม่ได้
+
+**1. หา IP ของ proxy:** ให้ใครสักคน login ผ่านเว็บ แล้วรันใน pgAdmin (database `auth`):
+```sql
+SELECT at, event, host(ip) FROM auth_events ORDER BY id DESC LIMIT 10;
+```
+ถ้าทุกแถวเป็น IP เดียวกัน ไม่ว่าใคร login จากเครื่องไหน IP นั้นคือ proxy
+
+**2. ตั้งค่า:** Portainer → Stacks → `auth` → Environment variables → เพิ่ม
+```
+AUTH_TRUSTED_PROXIES=<IP ของ proxy>
+```
+ใส่หลายค่าได้ คั่นด้วย `,` และใช้แบบช่วงได้ เช่น `172.18.0.0/16` จากนั้นกด **Update the stack** ไม่ต้องลบ volume
+ใน log ของ `auth-auth-service-1` จะขึ้นว่า `trusting X-Forwarded-For / X-Real-IP from these proxies only`
+
+**3. ฝั่ง proxy ต้องส่ง header**
+- nginx:
+  ```nginx
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Real-IP       $remote_addr;
+  ```
+- Vite (`vite.config`): ใน `server.proxy` ใส่ `xfwd: true`
+
+**4. ตรวจผล:** login ผ่านเว็บจากเครื่องต่างกัน แล้วรัน SQL ในข้อ 1 ซ้ำ คอลัมน์ IP ต้องเป็น IP ของเครื่องผู้ใช้แต่ละคน ไม่ใช่ IP ของ proxy แล้ว
+
+**ข้อควรระวัง**
+- ใส่เฉพาะ IP ของ proxy จริง **ห้ามใส่ทั้งวง LAN** เช่น `192.168.100.0/24` เพราะเครื่องในวงนั้นจะปลอม IP ของตัวเองได้ ระบบไม่ยอมรับ `0.0.0.0/0` อยู่แล้ว
+- ถ้า nginx เป็น container บน webserver เครื่องเดียวกัน IP ที่เห็นมักเป็น gateway ของ Docker network เช่น `172.18.0.1` ให้ใส่ IP นั้นตัวเดียว
+- Vite ตอน dev รันบนเครื่องนักพัฒนา IP ที่เห็นจึงเป็นเครื่องนักพัฒนาเอง ไม่จำเป็นต้องตั้งค่านี้กับระบบจริง ให้ใช้ระบบทดสอบแยกแทน
+- ค่าเดิม `trust_proxy_hops` เลิกใช้แล้ว เพราะเชื่อ header จากทุกคน ถ้ามีค่าอื่นที่ไม่ใช่ 0 ใน `auth.toml` ระบบจะไม่ยอม start
+
+### 3.9 แจ้งเตือนความปลอดภัย
 
 auth-service เขียน log การแจ้งเตือนด้วย `target=security_alert` ส่วน webhook จะส่งได้ก็ต่อเมื่อตั้งค่า `alert_webhook` ไว้ใน `auth.toml` (ใน volume `auth_auth-config`)
 

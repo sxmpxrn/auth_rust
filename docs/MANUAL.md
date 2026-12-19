@@ -18,7 +18,14 @@
 | **STS** | ออก access token (JWT ลงลายเซ็น Ed25519) | ภายใน stack เท่านั้น |
 | **PostgreSQL** | เก็บข้อมูลพนักงานและ log | auth-service เท่านั้น (role `auth_app`) |
 
-ที่อยู่ของระบบเรา: **`https://192.168.30.11:9444`** (ตรวจได้ที่ `/healthz` ต้องตอบ `ok`)
+ที่อยู่ของระบบเรา (ตรวจได้ที่ `/healthz` ต้องตอบ `ok`):
+
+| เรียกจาก | URL |
+|---|---|
+| เครื่องในวง LAN 192.168.100.x (เครื่องนักพัฒนา, เครื่องพนักงาน) | **`https://192.168.100.130:9444`** |
+| เครื่องในวง mgmt 192.168.30.x | `https://192.168.30.11:9444` |
+| container บน webserver ที่ต่อ network `auth_internal` | `https://auth-service:9443` |
+| บน webserver เอง | `https://localhost:9444` |
 
 **สิ่งที่ระบบรับประกัน**
 - ไม่เก็บรหัสผ่านตัวจริง เก็บเฉพาะ hash (argon2id + pepper)
@@ -30,13 +37,19 @@
 
 ระบบใช้ CA ภายใน เครื่องที่จะเรียก API ต้องมีไฟล์ `ca.crt` ก่อน ขอไฟล์ได้จากผู้ดูแล ไฟล์นี้เปิดเผยได้ ไม่ใช่ความลับ
 
+ตรวจว่าเป็นตัวที่ถูกต้อง: เปิดไฟล์ด้วย Notepad บรรทัดแรกต้องเป็น `-----BEGIN CERTIFICATE-----` และ**ต้องไม่มีบรรทัดว่างแทรกระหว่างบรรทัด** ถ้ามี ให้ขอไฟล์ใหม่จากผู้ดูแล (ดูวิธีเอาไฟล์ในหัวข้อ 3.6)
+
 - **curl:** ใส่ `--cacert ca.crt` (บน Windows ต้องเพิ่ม `--ssl-no-revoke`)
 - **Windows / PowerShell / .NET:** ติดตั้งให้ Windows เชื่อถือครั้งเดียว:
   ```powershell
   Import-Certificate -FilePath .\ca.crt -CertStoreLocation Cert:\CurrentUser\Root
   ```
+  Windows จะถามยืนยัน ให้กด Yes ถ้าเคยติดตั้ง CA ตัวเก่า (ชื่อ `auth internal CA`) ไว้ ให้ลบออกก่อนที่ `certmgr.msc` → Trusted Root Certification Authorities
+  ทดสอบ: `Invoke-RestMethod https://192.168.100.130:9444/healthz` ต้องได้ `ok`
+- **Node.js:** ไม่ใช้ cert store ของ Windows ให้ตั้ง `NODE_EXTRA_CA_CERTS=C:\path\to\ca.crt`
+- **Python (`requests`):** ใส่ `verify="ca.crt"`
 
-cert ของ server ออกให้ชื่อ `192.168.30.11` เท่านั้น ถ้าเรียกผ่าน IP หรือชื่ออื่นจะเจอ error ว่าชื่อไม่ตรง ถ้าต้องการเพิ่มชื่อ ให้แจ้งผู้ดูแล (ดูหัวข้อ 3.6)
+cert ของ server ออกให้ `192.168.100.130`, `192.168.30.11`, `auth-service` และ `localhost` เท่านั้น ถ้าเรียกผ่าน IP หรือชื่ออื่นจะเจอ error ว่าชื่อไม่ตรง ถ้าต้องการเพิ่มชื่อ ให้แจ้งผู้ดูแล (ดูหัวข้อ 3.6)
 
 ---
 
@@ -209,7 +222,7 @@ response 201:
 
 ```powershell
 [Net.ServicePointManager]::SecurityProtocol = 'Tls12'
-$api  = 'https://192.168.30.11:9444'
+$api  = 'https://192.168.100.130:9444'
 $cred = Get-Credential -Message 'login ระบบ auth'      # หน้าต่างให้กรอก username/password ไม่แสดงบนจอ
 $body = @{ username = $cred.UserName; password = $cred.GetNetworkCredential().Password } | ConvertTo-Json
 $tok  = Invoke-RestMethod -Method Post -Uri "$api/login" -ContentType 'application/json' -Body $body
@@ -231,7 +244,7 @@ $r.id; $r.temporary_password
 
 ```bash
 set +H                                     # ไม่ให้ bash แปลความหมายเครื่องหมาย ! ในรหัส
-API=https://192.168.30.11:9444
+API=https://192.168.100.130:9444
 c() { curl -sS --cacert ca.crt -H 'Content-Type: application/json' -w '\nHTTP %{http_code}\n' "$@"; }
 
 read -rp "username: " U; read -rsp "password: " P; echo
@@ -256,7 +269,8 @@ unset P TOKEN
 |---|---|
 | Portainer stack | `auth` บน environment **webserver** |
 | Image | `ghcr.io/sxmpxrn/auth-rust` และ `ghcr.io/sxmpxrn/auth-rust-configinit` (build อัตโนมัติด้วย GitHub Actions) |
-| auth-service | port **9444** บน webserver |
+| auth-service | port **9444** บน webserver (`192.168.100.130` วง LAN, `192.168.30.11` วง mgmt) ควรตั้ง IP `.130` เป็นแบบคงที่ หรือทำ DHCP reservation ไว้ |
+| `AUTH_HOSTS` ปัจจุบัน | `192.168.30.11,192.168.100.130` |
 | Database | PostgreSQL ที่ `192.168.20.10:5432` (วง db-net) database `auth` |
 | Container | `auth-config-init-1` (exited 0 ถือว่าปกติ), `auth-sts-1`, `auth-auth-service-1` |
 
@@ -308,11 +322,28 @@ curl -sk https://localhost:9444/healthz
 
 ### 3.6 เพิ่ม IP หรือชื่อใน cert (`AUTH_HOSTS`)
 
-1. Stacks → `auth` → แก้ `AUTH_HOSTS` เช่น `192.168.30.11,auth.example.local` (คั่นด้วย `,`)
-2. กด **Stop this stack**
-3. ไปที่ Volumes แล้วลบ `auth_sts-config`, `auth_auth-config` และ `auth_ca`
-4. กด **Start this stack** แล้วดู log ของ `auth-config-init-1` ต้องขึ้น `generated new config`
-5. คัดลอก CA ใหม่จาก log นั้นไปแจกทีม เพราะ `ca.crt` เดิมจะใช้ไม่ได้แล้ว
+1. Stacks → `auth` → แก้ `AUTH_HOSTS` เช่น `192.168.30.11,192.168.100.130,auth.example.local` (คั่นด้วย `,`) แล้วกด **Update the stack**
+2. ลบ container และ volume ของ auth (SSH เข้า webserver):
+   ```bash
+   docker ps -a --filter name=auth- --format 'table {{.Names}}\t{{.Status}}'   # ตรวจว่ามีแต่ของ auth
+   docker rm -f $(docker ps -aq --filter name=auth-)
+   docker volume rm auth_sts-config auth_auth-config auth_ca
+   ```
+   ถ้าลบ volume ไม่ได้เพราะ `volume is in use` แปลว่ายังมี container ของ auth เหลืออยู่ (รวมตัวที่ exited) ให้ลบ container ก่อน **ห้ามลบ `portainer_agent`**
+3. Portainer → Stacks → `auth` → **Update the stack**
+4. ตรวจ log ต้องขึ้นว่า `generated new config for AUTH_HOSTS=...`:
+   ```bash
+   docker logs auth-config-init-1 2>&1 | head -1
+   ```
+5. เอา CA ใหม่ออกมาเป็นไฟล์ ใช้วิธีนี้แทนการคัดลอกจากหน้า Logs ของ Portainer ซึ่งจะมีบรรทัดว่างแทรกทุกบรรทัดจนไฟล์ใช้ไม่ได้:
+   ```bash
+   docker logs auth-config-init-1 2>&1 | sed -n '/BEGIN CERT/,/END CERT/p' > ~/ca.crt
+   ```
+   แล้วดึงมาที่ Windows:
+   ```powershell
+   scp vboxuser@192.168.100.130:~/ca.crt C:\path\to\ca.crt
+   ```
+6. แจก `ca.crt` ตัวใหม่ให้ทีม เพราะตัวเดิมจะใช้ไม่ได้แล้ว ทุกคนต้องลบ CA ตัวเก่าออกแล้วติดตั้งตัวใหม่
 
 ข้อมูลใน DB ไม่หาย token ที่ออกไปก่อนหน้าจะใช้ไม่ได้ ซึ่งไม่เป็นปัญหาเพราะอายุแค่ 5 นาทีอยู่แล้ว
 
@@ -326,7 +357,9 @@ curl -sk https://localhost:9444/healthz
 | log ขึ้น `password authentication failed` | รหัส `auth_app` บน DB ไม่ตรงกับ env | `ALTER ROLE auth_app WITH PASSWORD '<AUTH_APP_DB_PASSWORD>'` |
 | `column "role" ... does not exist` | ยังไม่ได้รัน migration `002` | รัน `002_roles_actor.sql` ใน pgAdmin |
 | curl จาก Windows: `Connection refused` | auth-service ไม่ได้รันอยู่ (ล่มหรือถูก stop) | ดูสถานะและ log ของ container |
-| curl: ชื่อใน cert ไม่ตรง | เรียกผ่าน IP หรือชื่อที่ไม่อยู่ใน `AUTH_HOSTS` | ใช้ `192.168.30.11` หรือเพิ่มชื่อตามหัวข้อ 3.6 |
+| curl: ชื่อใน cert ไม่ตรง / `SSL peer certificate ... was not OK` | เรียกผ่าน IP หรือชื่อที่ไม่อยู่ใน `AUTH_HOSTS` หรือ config ยังไม่ได้สร้างใหม่ | ใช้ `192.168.100.130` หรือ `192.168.30.11` หรือเพิ่มชื่อตามหัวข้อ 3.6 |
+| `Import-Certificate` / openssl อ่าน `ca.crt` ไม่ได้ | คัดลอกจากหน้า Logs ของ Portainer แล้วมีบรรทัดว่างแทรก | เอาไฟล์ใหม่ด้วย `docker logs ... \| sed` + `scp` ตามหัวข้อ 3.6 ข้อ 5 |
+| เรียก API แล้ว error `untrusted root` | ติดตั้ง CA ตัวเก่า หรือยังไม่ได้ติดตั้ง | ลบตัวเก่าใน `certmgr.msc` แล้ว `Import-Certificate` ตัวใหม่ |
 | curl บน Windows: `revocation status is unknown` | CA ภายในไม่มีรายการเพิกถอน cert (CRL) | เพิ่ม `--ssl-no-revoke` |
 | `authctl create-hr` ไม่ผ่านเพราะ username | username มีตัวพิมพ์ใหญ่ | ใช้ตัวพิมพ์เล็กเท่านั้น |
 

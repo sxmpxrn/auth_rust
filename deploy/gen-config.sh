@@ -8,6 +8,7 @@
 #
 #   AUTH_HOSTS  names/IPs clients use to reach auth-service (comma separated; default auth.local)
 #   STS_ISSUER  `iss` of every token (default https://sts:8443, the in-stack address)
+#   TOKEN_TTL_SECS  access token lifetime, 1..=28800 (default 28800 = 8 h)
 #
 # The output holds private keys: never commit it (deploy/out is gitignored).
 set -euo pipefail
@@ -16,10 +17,13 @@ export MSYS_NO_PATHCONV=1   # Git Bash on Windows would mangle "/CN=..."
 OUT="${1:-$(dirname "$0")/out}"
 AUTH_HOSTS="${AUTH_HOSTS:-auth.local}"
 STS_ISSUER="${STS_ISSUER:-https://sts:8443}"
+TOKEN_TTL_SECS="${TOKEN_TTL_SECS:-28800}"
 DAYS_CA=3650
 DAYS_LEAF=825
 
 case "$STS_ISSUER" in https://*) ;; *) echo "STS_ISSUER must start with https://" >&2; exit 1 ;; esac
+case "$TOKEN_TTL_SECS" in ""|*[!0-9]*) echo "TOKEN_TTL_SECS must be a number" >&2; exit 1 ;; esac
+if [ "$TOKEN_TTL_SECS" -lt 1 ] || [ "$TOKEN_TTL_SECS" -gt 28800 ]; then echo "TOKEN_TTL_SECS must be 1..28800" >&2; exit 1; fi
 if [ -e "$OUT" ]; then
   echo "$OUT already exists; refusing to overwrite keys." >&2
   echo "Move it away first if you really want new ones (tokens signed with the old keys stop verifying)." >&2
@@ -87,7 +91,7 @@ listen = "0.0.0.0:8443"
 # first = active signing key; add a new key ON TOP to rotate (see sts/README.md)
 signing_keys = ["/etc/sts/signing.pem"]
 
-token_ttl_secs = 300
+token_ttl_secs = $TOKEN_TTL_SECS
 max_assertion_ttl_secs = 60
 clock_skew_secs = 30
 max_delegation_depth = 4

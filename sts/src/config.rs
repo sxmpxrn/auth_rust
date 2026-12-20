@@ -5,6 +5,10 @@ use ed25519_dalek::VerifyingKey;
 use serde::Deserialize;
 use std::collections::{BTreeSet, HashMap};
 
+/// Upper bound for `token_ttl_secs`: one working day (8 h). Access tokens cannot be
+/// revoked, so a disabled user keeps access until their token expires.
+pub const MAX_TOKEN_TTL_SECS: u64 = 8 * 3600;
+
 fn default_token_ttl() -> u64 { 300 }
 fn default_assertion_ttl() -> u64 { 60 }
 fn default_skew() -> u64 { 30 }
@@ -77,8 +81,8 @@ pub fn build(fc: &FileConfig) -> Result<(Settings, HashMap<String, Client>)> {
     if !fc.issuer.starts_with("https://") {
         return Err("issuer must be an https:// URL".into());
     }
-    if fc.token_ttl_secs == 0 || fc.token_ttl_secs > 3600 {
-        return Err("token_ttl_secs must be 1..=3600 (keep tokens short-lived)".into());
+    if fc.token_ttl_secs == 0 || fc.token_ttl_secs > MAX_TOKEN_TTL_SECS {
+        return Err(format!("token_ttl_secs must be 1..={MAX_TOKEN_TTL_SECS}").into());
     }
     if fc.max_assertion_ttl_secs == 0 || fc.max_assertion_ttl_secs > 300 {
         return Err("max_assertion_ttl_secs must be 1..=300".into());
@@ -145,4 +149,24 @@ pub fn build(fc: &FileConfig) -> Result<(Settings, HashMap<String, Client>)> {
         }
     }
     Ok((settings, clients))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with_ttl(ttl: u64) -> FileConfig {
+        toml::from_str(&format!(
+            "issuer = \"https://sts.test\"\nlisten = \"127.0.0.1:0\"\nsigning_keys = []\ntoken_ttl_secs = {ttl}\n"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn token_ttl_bounds() {
+        assert!(build(&with_ttl(300)).is_ok());
+        assert!(build(&with_ttl(MAX_TOKEN_TTL_SECS)).is_ok());
+        assert!(build(&with_ttl(MAX_TOKEN_TTL_SECS + 1)).is_err());
+        assert!(build(&with_ttl(0)).is_err());
+    }
 }

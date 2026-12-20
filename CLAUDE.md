@@ -52,7 +52,7 @@ Rust edition 2024 ใช้ let-chains (`if let ... && ...`) ได้
 **STS**
 - รับเฉพาะ `alg = EdDSA` ห้ามเพิ่ม HS256, RSA หรือ `none` และต้องตรวจลายเซ็นด้วย `verify_strict`
 - ทุก token ต้องมี `typ` และตรวจให้ตรงชนิด: `at+jwt` / `client-authentication+jwt` / `user-assertion+jwt`
-- Access token มี `aud` ได้ค่าเดียว และอายุไม่เกิน 3600 วินาที (ค่าเริ่มต้น 300)
+- Access token มี `aud` ได้ค่าเดียว และอายุไม่เกิน 28800 วินาที (8 ชม., `MAX_TOKEN_TTL_SECS`) ค่าเริ่มต้นในโค้ดคือ 300 และ deploy ใช้ 28800 ตามที่ผู้ใช้เลือก (ผ่อนจาก 3600 เมื่อ 2026-12-20) ห้ามขยายเกินนี้
 - Assertion ทุกชนิดใช้ได้ครั้งเดียว (`jti`) และอายุไม่เกิน `max_assertion_ttl`
 - ชื่อ client ห้ามขึ้นต้นด้วย `user:` เพราะ namespace นี้สงวนไว้ให้ผู้ใช้
 - ถ้าขอ scope เกินสิทธิ์ ต้อง **reject** ห้ามตัดลดเงียบๆ
@@ -100,4 +100,5 @@ Rust edition 2024 ใช้ let-chains (`if let ... && ...`) ได้
 ## ข้อจำกัดที่รู้อยู่แล้ว (งานที่ทำต่อได้)
 
 - replay cache ของ STS และตัวนับต่อ IP ของ auth-service อยู่ใน memory ถ้ารันหลาย instance ต้องย้ายไป Redis
+- token เพิกถอนไม่ได้: คนที่ถูก disable หรือ reset รหัสผ่านยังใช้ token เดิมได้จนหมดอายุ (สูงสุด 8 ชม.) ถ้าต้องการปิดช่องนี้ ให้ทำ refresh token หรือเช็ค `disabled_at` ใน `Caller`
 - ยังไม่มี MFA (TOTP สำหรับบัญชี HR), rate limit ฝั่ง STS, metrics (Prometheus) และการเก็บ signing key ใน KMS

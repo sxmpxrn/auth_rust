@@ -20,6 +20,8 @@ services:
     restart: "no"
     environment:
       AUTH_HOSTS: ${AUTH_HOSTS:?set AUTH_HOSTS}
+      # access token lifetime in seconds, 1..28800 (8 h); restart the sts container after changing it
+      TOKEN_TTL_SECS: ${TOKEN_TTL_SECS:-28800}
     volumes:
       - sts-config:/config/sts
       - auth-config:/config/auth

@@ -30,7 +30,7 @@
 **สิ่งที่ระบบรับประกัน**
 - ไม่เก็บรหัสผ่านตัวจริง เก็บเฉพาะ hash (argon2id + pepper)
 - วันเกิดเก็บแบบเข้ารหัส (AES-256-GCM)
-- token มีแค่ `sub = user:<uuid>` ไม่มีชื่อหรือข้อมูลส่วนตัว และมีอายุ **5 นาที**
+- token มีแค่ `sub = user:<uuid>` ไม่มีชื่อหรือข้อมูลส่วนตัว และมีอายุ **8 ชั่วโมง**
 - ทุกการ login, การเปลี่ยนรหัส และการดูข้อมูลคนอื่น ถูกบันทึกใน audit log แบบ hash chain ถ้ามีคนแก้ log จะตรวจพบได้
 
 ### CA certificate (`ca.crt`)
@@ -117,7 +117,8 @@ cert ของ server ออกให้ `192.168.100.130`, `192.168.30.11`, `au
 - body มีขนาดได้ไม่เกิน 16 KB
 - ถ้าส่ง field ที่ระบบไม่รู้จัก จะได้ **400**
 - endpoint ที่ต้องมี token ให้ส่ง `Authorization: Bearer <access_token>`
-- token มีอายุ 300 วินาที (ดูจาก `expires_in`) ถ้าหมดอายุให้ login ใหม่ ระบบไม่มี refresh token
+- token มีอายุ 8 ชั่วโมง (28800 วินาที ดูจาก `expires_in`) ถ้าหมดอายุให้ login ใหม่ ระบบไม่มี refresh token
+- ⚠️ token เพิกถอนไม่ได้: ถ้า HR สั่ง disable พนักงานหรือ reset รหัสผ่าน token ที่ออกไปแล้วยังใช้ได้จนหมดอายุ ระบบปลายทางที่ต้องตัดสิทธิ์ทันทีต้องเช็คสถานะเอง และห้ามเก็บ token ไว้ใน log หรือ URL
 - ทุก response มี header `Cache-Control: no-store`
 
 ### 2.2 Endpoints
@@ -310,6 +311,7 @@ curl -sk https://localhost:9444/healthz
 | `AUTH_APP_DB_PASSWORD` | ⚠️ ต้องรัน `ALTER ROLE auth_app WITH PASSWORD '...'` บน DB ให้ตรงกันด้วย |
 | `AUTH_HOSTS` | ⚠️ ต้องสร้าง config ใหม่ ดูหัวข้อ 3.6 |
 | `AUTH_TRUSTED_PROXIES` | ✅ IP ของ proxy ที่เชื่อถือ (ดูหัวข้อ 3.8) แก้แล้วกด Update the stack |
+| `TOKEN_TTL_SECS` | ✅ อายุ access token เป็นวินาที 1–28800 (ค่าเริ่มต้น 28800 = 8 ชม.) แก้แล้วกด Update the stack จากนั้นรัน `docker restart auth-sts-1` |
 | `AUTH_PEPPER`, `AUTH_HMAC_KEY`, `AUTH_DATA_KEY` | ❌ **ห้ามแก้** ถ้าแก้ ทุกคนจะ login ไม่ได้ และวันเกิดที่เข้ารหัสไว้จะอ่านไม่ได้อีกเลย |
 
 ### 3.5 สำรองข้อมูล (สำคัญ)
@@ -348,7 +350,7 @@ curl -sk https://localhost:9444/healthz
    ```
 6. แจก `ca.crt` ตัวใหม่ให้ทีม เพราะตัวเดิมจะใช้ไม่ได้แล้ว ทุกคนต้องลบ CA ตัวเก่าออกแล้วติดตั้งตัวใหม่
 
-ข้อมูลใน DB ไม่หาย token ที่ออกไปก่อนหน้าจะใช้ไม่ได้ ซึ่งไม่เป็นปัญหาเพราะอายุแค่ 5 นาทีอยู่แล้ว
+ข้อมูลใน DB ไม่หาย token ที่ออกไปก่อนหน้าจะใช้ไม่ได้ ทุกคนต้อง login ใหม่
 
 ### 3.7 แก้ปัญหาที่เคยเจอ
 

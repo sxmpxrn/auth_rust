@@ -5,7 +5,7 @@ listen = "0.0.0.0:8443"
 # ไฟล์แรก = key ที่ใช้เซ็นตอนนี้, ที่เหลือ = key เก่าที่ยังเผยแพร่ใน JWKS ไว้ verify
 signing_keys = ["/etc/sts/keys/2026-12.pem"]
 
-token_ttl_secs = 300          # อายุ access token (1..=3600)
+token_ttl_secs = 300          # อายุ access token (1..=28800 คือไม่เกิน 8 ชม.)
 max_assertion_ttl_secs = 60   # อายุสูงสุดของ client assertion
 clock_skew_secs = 30
 max_delegation_depth = 4      # ความยาวสูงสุดของ act chain

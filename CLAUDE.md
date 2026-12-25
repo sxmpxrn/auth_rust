@@ -22,6 +22,8 @@ auth-service/             login พนักงาน + ข้อมูลพน
   src/audit.rs            auth_events แบบ hash chain + verify_chain
   src/guard.rs            ตัวนับต่อ IP: spraying / brute force / rate limit (อยู่ใน memory)
   src/alerts.rs           แจ้งเตือน → log target=security_alert + webhook (กันแจ้งซ้ำ 10 นาที)
+  src/web.rs              เสิร์ฟ web/admin.html ที่ GET /admin พร้อม CSP แบบ hash (ห้ามใช้ inline style=/onclick= และห้ามเก็บ token ลง storage)
+  web/admin.html          หน้าจัดการพนักงาน ไฟล์เดียว ฝังใน binary
   src/sts_client.rs       ขอ token จาก STS, ดึง JWKS ใหม่เป็นรอบ
   src/bin/authctl.rs      gen-secrets / create-hr / verify-log
   migrations/             001_setup.sql, 002_roles_actor.sql (รันด้วย postgres)

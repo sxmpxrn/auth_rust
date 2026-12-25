@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>จัดการบัญชีพนักงาน</title>
+<!-- Served by auth-service at /admin (src/web.rs). The CSP allows only this one <style> and
+     this one <script>, by hash: no inline style="" / onclick="", no external files. -->
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f3f5f4; --panel: #fff; --ink: #17211d; --muted: #5a6862; --line: #d9e0dc;
+  --accent: #1c6b50; --accent-ink: #fff; --soft: #e4f0ea;
+  --danger: #a8321f; --danger-soft: #fbe9e5; --warn: #7a5200; --warn-soft: #fbf0d6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111715; --panel: #1a2220; --ink: #e6ece9; --muted: #9daca5; --line: #313d38;
+    --accent: #6fc7a3; --accent-ink: #0c1b15; --soft: #20352c;
+    --danger: #f29a89; --danger-soft: #3a211c; --warn: #e8c374; --warn-soft: #362b14;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.6 "Leelawadee UI", "Noto Sans Thai", "Sukhumvit Set", Thonburi, system-ui, sans-serif; }
+h1, h2 { line-height: 1.4; margin: 0; }
+h1 { font-size: 1.35rem; } h2 { font-size: 1.15rem; }
+p { margin: 0; }
+.muted { color: var(--muted); font-size: .9rem; }
+
+header { background: var(--panel); border-bottom: 1px solid var(--line); }
+header > div { max-width: 60rem; margin: auto; padding: .75rem 1rem; display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+header .who { margin-left: auto; text-align: right; line-height: 1.35; }
+main { max-width: 60rem; margin: auto; padding: 1.5rem 1rem 4rem; }
+nav { display: flex; flex-wrap: wrap; gap: .25rem; margin-bottom: 1.25rem; border-bottom: 1px solid var(--line); }
+nav button { background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--muted); padding: .5rem .85rem; }
+nav button[aria-current="page"] { color: var(--ink); border-color: var(--accent); font-weight: 600; }
+
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 1.5rem; }
+.narrow { max-width: 26rem; }
+#auth-view { max-width: 26rem; margin: 10vh auto 0; }
+.stack { display: grid; gap: 1rem; }
+.two { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
+label { display: grid; gap: .25rem; font-weight: 600; font-size: .95rem; }
+label small { font-weight: 400; color: var(--muted); }
+input, select, button { font: inherit; }
+input, select { width: 100%; min-height: 2.75rem; padding: .4rem .7rem; color: var(--ink); background: var(--bg); border: 1px solid var(--muted); border-radius: 7px; }
+button { min-height: 2.75rem; padding: .4rem 1rem; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; white-space: nowrap; }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+button.danger { color: var(--danger); border-color: var(--danger); }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: 1rem; }
+.toolbar form { display: flex; gap: .6rem; flex: 1 1 18rem; }
+table { width: 100%; border-collapse: collapse; }
+.table { padding: 0; overflow: hidden; }
+th, td { text-align: left; padding: .65rem 1rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { color: var(--muted); font-size: .85rem; }
+tbody tr:last-child td { border-bottom: 0; }
+tr.off td:first-child { opacity: .65; }
+td .muted { overflow-wrap: anywhere; }
+.act { text-align: right; }
+.tag { display: inline-block; padding: .05rem .6rem; border-radius: 99px; font-size: .85rem; white-space: nowrap; background: var(--soft); }
+.tag.off { background: var(--danger-soft); color: var(--danger); }
+.tag.hr { background: var(--warn-soft); color: var(--warn); }
+.pager { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; justify-content: flex-end; margin-top: .9rem; }
+.pager p { margin-right: auto; }
+.empty { padding: 2.5rem 1rem; text-align: center; color: var(--muted); }
+
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .45rem 1.25rem; margin: 0; }
+dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
+.msg { padding: .65rem .85rem; border-radius: 7px; background: var(--soft); }
+.msg.err { background: var(--danger-soft); color: var(--danger); }
+dialog { width: min(32rem, calc(100vw - 2rem)); padding: 1.5rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); }
+dialog::backdrop { background: rgb(0 0 0 / .5); }
+.actions { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: flex-end; }
+.secret { font: 1.25rem/1.5 Consolas, "Cascadia Mono", Menlo, monospace; padding: .75rem; background: var(--warn-soft); border-radius: 7px; overflow-wrap: anywhere; user-select: all; }
+@media (max-width: 34rem) {
+  th, td { padding: .6rem .65rem; }
+  .role { display: none; }
+  .panel { padding: 1.1rem; } .table { padding: 0; }
+}
+</style>
+</head>
+<body>
+
+<div id="auth-view">
+  <main>
+    <form id="login" class="panel stack">
+      <h1>จัดการบัญชีพนักงาน</h1>
+      <p class="msg" role="status" hidden></p>
+      <label>Username <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+      <label>รหัสผ่าน <input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="primary">เข้าสู่ระบบ</button>
+    </form>
+
+    <form id="first" class="panel stack" hidden>
+      <h1>ตั้งรหัสผ่านใหม่</h1>
+      <p>บัญชีนี้ใช้รหัสชั่วคราวอยู่ ต้องตั้งรหัสใหม่ก่อนใช้งาน</p>
+      <p class="msg" role="status" hidden></p>
+      <input name="username" autocomplete="username" hidden>
+      <label>รหัสใหม่ <small>อย่างน้อย 12 ตัวอักษร และต้องไม่มี username</small>
+        <input name="next" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+      <label>รหัสใหม่อีกครั้ง <input name="again" type="password" autocomplete="new-password" required></label>
+      <button class="primary">ตั้งรหัสและเข้าสู่ระบบ</button>
+      <button type="button" data-act="back">ยกเลิก</button>
+    </form>
+  </main>
+</div>
+
+<div id="app-view" hidden>
+  <header><div>
+    <h1>จัดการบัญชีพนักงาน</h1>
+    <div class="who"><div id="who"></div><div id="left" class="muted"></div></div>
+    <button data-act="logout">ออกจากระบบ</button>
+  </div></header>
+  <main>
+    <nav aria-label="เมนูหลัก">
+      <button data-tab="people">พนักงาน</button>
+      <button data-tab="me">ข้อมูลของฉัน</button>
+      <button data-tab="password">เปลี่ยนรหัสผ่าน</button>
+    </nav>
+
+    <section id="tab-people" hidden>
+      <div class="toolbar">
+        <form id="search" role="search">
+          <input name="q" type="search" maxlength="100" aria-label="ค้นหาพนักงาน" placeholder="ชื่อ รหัสพนักงาน หรือ username">
+          <button>ค้นหา</button>
+        </form>
+        <button class="primary" data-act="new">เพิ่มพนักงาน</button>
+      </div>
+      <p id="people-msg" class="msg err" role="alert" hidden></p>
+      <div class="panel table">
+        <table>
+          <thead><tr><th scope="col">พนักงาน</th><th scope="col" class="role">Role</th><th scope="col">สถานะ</th><th scope="col" class="act">จัดการ</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p id="empty" class="empty" hidden></p>
+      </div>
+      <div class="pager">
+        <p id="count" class="muted" role="status"></p>
+        <button data-act="prev">ก่อนหน้า</button>
+        <button data-act="next">ถัดไป</button>
+      </div>
+    </section>
+
+    <section id="tab-me" class="panel" hidden><dl id="me"></dl></section>
+
+    <section id="tab-password" hidden>
+      <form id="change" class="panel narrow stack">
+        <p class="msg" role="status" hidden></p>
+        <input name="username" autocomplete="username" hidden>
+        <label>รหัสปัจจุบัน <input name="old" type="password" autocomplete="current-password" required></label>
+        <label>รหัสใหม่ <small>อย่างน้อย 12 ตัวอักษร และต้องไม่มี username</small>
+          <input name="next" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+        <label>รหัสใหม่อีกครั้ง <input name="again" type="password" autocomplete="new-password" required></label>
+        <button class="primary">เปลี่ยนรหัสผ่าน</button>
+      </form>
+    </section>
+  </main>
+</div>
+
+<dialog id="d-new" aria-labelledby="t-new">
+  <form id="create" class="stack">
+    <h2 id="t-new">เพิ่มพนักงาน</h2>
+    <p class="msg" role="status" hidden></p>
+    <div class="two">
+      <label>ชื่อ <input name="first_name" maxlength="100" required></label>
+      <label>นามสกุล <input name="last_name" maxlength="100" required></label>
+      <label>รหัสพนักงาน <input name="employee_code" maxlength="32" pattern="[A-Za-z0-9\-]+" title="ใช้ได้เฉพาะ A-Z, 0-9 และ -" required></label>
+      <label>วันเกิด (ค.ศ.) <input name="birth_date" type="date" min="1900-01-01" required></label>
+      <label>Username <input name="username" minlength="3" maxlength="64" pattern="[a-z0-9._\-]+" title="ใช้ได้เฉพาะ a-z ตัวเล็ก, 0-9 และ . _ -" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
+      <label>Role <select name="role"><option value="employee">employee</option><option value="hr">hr (จัดการพนักงานได้)</option></select></label>
+    </div>
+    <div class="actions"><button type="button" data-close>ยกเลิก</button><button class="primary">เพิ่มพนักงาน</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-emp" aria-labelledby="t-emp">
+  <div class="stack">
+    <h2 id="t-emp"></h2>
+    <dl id="emp"></dl>
+    <div class="actions">
+      <button class="danger" data-act="ask-disable">ปิดบัญชี</button>
+      <button data-act="ask-reset">รีเซ็ตรหัสผ่าน</button>
+      <button data-close>ปิดหน้าต่าง</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="d-confirm" aria-labelledby="t-confirm">
+  <div class="stack">
+    <h2 id="t-confirm"></h2>
+    <p id="confirm-text"></p>
+    <p id="confirm-msg" class="msg err" role="alert" hidden></p>
+    <div class="actions"><button data-close>ยกเลิก</button><button id="confirm-go"></button></div>
+  </div>
+</dialog>
+
+<dialog id="d-secret" aria-labelledby="t-secret">
+  <div class="stack">
+    <h2 id="t-secret"></h2>
+    <p>รหัสชั่วคราวของ <strong id="secret-user"></strong></p>
+    <p id="secret" class="secret"></p>
+    <p>รหัสนี้แสดงครั้งเดียว ส่งให้เจ้าของบัญชีผ่านช่องทางที่ปลอดภัย ระบบจะให้ตั้งรหัสใหม่ตอน login</p>
+    <div class="actions"><button data-act="copy">คัดลอกรหัส</button><button class="primary" data-act="secret-done">ส่งต่อแล้ว ปิดหน้าต่าง</button></div>
+  </div>
+</dialog>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const PAGE = 50;
+// The token lives only in this variable: a reload or logout drops it, nothing is written to storage.
+let session = null; // { token, expires, scopes, me }
+let pending = null; // credentials while a temporary password is being replaced
+let list = { q: "", offset: 0, total: 0, seq: 0 };
+let current = null; // employee shown in #d-emp
+
+class ApiFail extends Error {
+  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+}
+
+async function api(method, path, body) {
+  const used = session;
+  const headers = {};
+  if (used) headers.Authorization = "Bearer " + used.token;
+  if (body) headers["Content-Type"] = "application/json";
+  let r;
+  try {
+    r = await fetch(path, { method, headers, body: body && JSON.stringify(body), credentials: "omit" });
+  } catch {
+    throw new ApiFail(0, "network", "ติดต่อระบบไม่ได้ ตรวจการเชื่อมต่อแล้วลองใหม่");
+  }
+  const data = await r.json().catch(() => null);
+  if (r.ok) return data;
+  if (r.status === 401 && data?.error === "unauthorized" && used && used === session) {
+    logout("หมดเวลาใช้งานแล้ว กรุณาเข้าสู่ระบบใหม่");
+  }
+  throw new ApiFail(r.status, data?.error, data?.message || "ระบบตอบกลับผิดปกติ (HTTP " + r.status + ")");
+}
+
+function say(el, text, isError) {
+  el.hidden = !text;
+  el.textContent = text || "";
+  el.classList.toggle("err", !!isError);
+}
+
+function el(tag, props, ...kids) {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids);
+  return n;
+}
+
+/** Submit handler: blocks double submits and shows errors in the form's own .msg. */
+function onSubmit(id, fn) {
+  const form = $(id);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const msg = form.querySelector(".msg");
+    const buttons = [...form.querySelectorAll("button")];
+    if (msg) say(msg, "");
+    buttons.forEach((b) => (b.disabled = true));
+    try {
+      await fn(form.elements, form, msg);
+    } catch (e) {
+      if (msg) say(msg, e.message, true);
+      if (!(e instanceof ApiFail)) console.error(e);
+    } finally {
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  });
+}
+
+function checkNew(f) {
+  if (f.next.value !== f.again.value) throw new ApiFail(0, "mismatch", "รหัสใหม่สองช่องไม่ตรงกัน");
+}
+
+// ---------------------------------------------------------------- session
+
+async function login(username, password) {
+  const t = await api("POST", "/login", { username, password });
+  session = { token: t.access_token, expires: Date.now() + t.expires_in * 1000, scopes: t.scope.split(" "), me: null };
+  try {
+    session.me = await api("GET", "/employees/me");
+  } catch (e) {
+    session = null;
+    throw e;
+  }
+  pending = null;
+  const m = session.me;
+  $("who").textContent = m.first_name + " " + m.last_name + " (" + m.role + ")";
+  $("change").elements.username.value = m.username;
+  fill($("me"), m);
+  $("login").reset();
+  $("first").reset();
+  $("auth-view").hidden = true;
+  $("app-view").hidden = false;
+  const hr = can("employees:read");
+  document.querySelector('[data-tab="people"]').hidden = !hr;
+  document.querySelector('[data-act="new"]').hidden = !can("employees:write");
+  tick();
+  show(hr ? "people" : "me");
+  if (hr) loadPeople();
+}
+
+function can(scope) { return !!session && session.scopes.includes(scope); }
+
+function logout(message) {
+  session = pending = current = null;
+  list = { q: "", offset: 0, total: 0, seq: list.seq + 1 };
+  document.querySelectorAll("dialog[open]").forEach((d) => d.close());
+  document.querySelectorAll("form").forEach((f) => f.reset());
+  document.querySelectorAll(".msg").forEach((m) => say(m, ""));
+  // leave no personal data in the page
+  for (const id of ["rows", "me", "emp", "who", "left", "count", "secret", "secret-user", "t-emp", "confirm-text"]) $(id).replaceChildren();
+  $("app-view").hidden = true;
+  $("auth-view").hidden = false;
+  $("first").hidden = true;
+  $("login").hidden = false;
+  say($("login").querySelector(".msg"), message || "");
+  $("login").elements.username.focus();
+}
+
+function tick() {
+  if (!session) return;
+  const min = Math.ceil((session.expires - Date.now()) / 60000);
+  if (min <= 0) return logout("หมดเวลาใช้งานแล้ว กรุณาเข้าสู่ระบบใหม่");
+  $("left").textContent = "ใช้งานได้อีก " + (min >= 60 ? Math.floor(min / 60) + " ชม. " : "") + (min % 60) + " นาที";
+}
+setInterval(tick, 15000);
+
+onSubmit("login", async (f) => {
+  const username = f.username.value.trim(), password = f.password.value;
+  try {
+    await login(username, password);
+  } catch (e) {
+    if (e.code !== "password_change_required") throw e;
+    pending = { username, password };
+    f.password.value = "";
+    $("login").hidden = true;
+    $("first").hidden = false;
+    $("first").elements.username.value = username;
+    $("first").elements.next.focus();
+  }
+});
+
+onSubmit("first", async (f) => {
+  checkNew(f);
+  const { username, password } = pending, next = f.next.value;
+  await api("POST", "/password/change", { username, old_password: password, new_password: next });
+  try {
+    await login(username, next);
+  } catch (e) {
+    logout();
+    say($("login").querySelector(".msg"), "ตั้งรหัสใหม่แล้ว แต่ยังเข้าสู่ระบบไม่ได้: " + e.message, true);
+  }
+});
+
+onSubmit("change", async (f, form, msg) => {
+  checkNew(f);
+  await api("POST", "/password/change", { username: session.me.username, old_password: f.old.value, new_password: f.next.value });
+  for (const n of ["old", "next", "again"]) f[n].value = "";
+  say(msg, "เปลี่ยนรหัสผ่านแล้ว");
+});
+
+// ---------------------------------------------------------------- people
+
+function show(tab) {
+  for (const b of document.querySelectorAll("[data-tab]")) {
+    const on = b.dataset.tab === tab;
+    $("tab-" + b.dataset.tab).hidden = !on;
+    if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  }
+}
+
+function statusTag(e) { return el("span", { className: e.disabled ? "tag off" : "tag", textContent: e.disabled ? "ปิดแล้ว" : "ใช้งานอยู่" }); }
+
+function fill(dl, e) {
+  const date = e.birth_date && new Date(e.birth_date + "T00:00:00").toLocaleDateString("th-TH-u-ca-gregory", { dateStyle: "long" });
+  const pairs = [["ชื่อ", e.first_name + " " + e.last_name], ["รหัสพนักงาน", e.employee_code], ["Username", e.username],
+    ["วันเกิด", date], ["Role", e.role], ["สถานะ", statusTag(e)], ["ID", e.id]];
+  dl.replaceChildren(...pairs.filter(([, v]) => v).flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", {}, v)]));
+}
+
+async function loadPeople() {
+  const seq = ++list.seq;
+  try {
+    const p = new URLSearchParams({ offset: list.offset, limit: PAGE });
+    if (list.q) p.set("q", list.q);
+    const r = await api("GET", "/employees?" + p);
+    if (seq !== list.seq) return; // a newer search has started
+    say($("people-msg"), "");
+    list.total = r.total;
+    $("rows").replaceChildren(...r.items.map((e) => {
+      const open = el("button", { textContent: "จัดการ" });
+      open.setAttribute("aria-label", "จัดการ " + e.first_name + " " + e.last_name);
+      open.addEventListener("click", () => openEmployee(e.id, open));
+      return el("tr", { className: e.disabled ? "off" : "" },
+        el("td", {}, el("div", { textContent: e.first_name + " " + e.last_name }),
+          el("div", { className: "muted", textContent: [e.employee_code, e.username].filter(Boolean).join(" · ") })),
+        el("td", { className: "role" }, el("span", { className: "tag " + (e.role === "hr" ? "hr" : ""), textContent: e.role })),
+        el("td", {}, statusTag(e)),
+        el("td", { className: "act" }, open));
+    }));
+    $("empty").hidden = r.items.length > 0;
+    $("empty").textContent = list.q ? "ไม่พบพนักงานที่ตรงกับ “" + list.q + "”" : "ยังไม่มีพนักงาน";
+    $("count").textContent = r.items.length ? (list.offset + 1) + "–" + (list.offset + r.items.length) + " จาก " + r.total + " คน" : "";
+  } catch (e) {
+    if (seq === list.seq && session) say($("people-msg"), e.message, true);
+  }
+  document.querySelector('[data-act="prev"]').disabled = list.offset === 0;
+  document.querySelector('[data-act="next"]').disabled = list.offset + PAGE >= list.total;
+}
+
+onSubmit("search", async (f) => {
+  list.q = f.q.value.trim();
+  list.offset = 0;
+  await loadPeople();
+});
+// the "x" of a search box fires `search`, not `submit`
+$("search").elements.q.addEventListener("search", (ev) => {
+  if (!ev.target.value && list.q) { list.q = ""; list.offset = 0; loadPeople(); }
+});
+
+async function openEmployee(id, button) {
+  button.disabled = true;
+  try {
+    const e = await api("GET", "/employees/" + encodeURIComponent(id));
+    current = e;
+    say($("people-msg"), "");
+    $("t-emp").textContent = e.first_name + " " + e.last_name;
+    fill($("emp"), e);
+    const write = can("employees:write");
+    document.querySelector('[data-act="ask-reset"]').hidden = !write || e.disabled;
+    document.querySelector('[data-act="ask-disable"]').hidden = !write || e.disabled || e.id === session.me.id;
+    $("d-emp").showModal();
+  } catch (e) {
+    if (session) say($("people-msg"), e.message, true);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function showSecret(title, username, password) {
+  $("t-secret").textContent = title;
+  $("secret-user").textContent = username;
+  $("secret").textContent = password;
+  document.querySelector('[data-act="copy"]').textContent = "คัดลอกรหัส";
+  $("d-secret").showModal();
+}
+$("d-secret").addEventListener("close", () => $("secret").replaceChildren());
+// Esc must not throw away a password that is shown only once
+$("d-secret").addEventListener("cancel", (ev) => ev.preventDefault());
+
+function confirmThen({ title, text, go, danger, run }) {
+  $("t-confirm").textContent = title;
+  $("confirm-text").textContent = text;
+  say($("confirm-msg"), "");
+  const b = $("confirm-go");
+  b.textContent = go;
+  b.className = danger ? "danger" : "primary";
+  b.disabled = false;
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await run();
+    } catch (e) {
+      say($("confirm-msg"), e.message, true);
+      b.disabled = false;
+    }
+  };
+  $("d-confirm").showModal();
+}
+
+onSubmit("create", async (f, form) => {
+  const body = {};
+  for (const k of ["employee_code", "first_name", "last_name", "birth_date", "username", "role"]) body[k] = f[k].value.trim();
+  const r = await api("POST", "/employees", body);
+  form.reset();
+  $("d-new").close();
+  showSecret("เพิ่มพนักงานแล้ว", r.username, r.temporary_password);
+  loadPeople();
+});
+
+const actions = {
+  logout: () => logout(),
+  back: () => logout(),
+  new: () => { $("create").reset(); say($("create").querySelector(".msg"), ""); $("d-new").showModal(); },
+  prev: () => { list.offset = Math.max(0, list.offset - PAGE); loadPeople(); },
+  next: () => { list.offset += PAGE; loadPeople(); },
+  "ask-reset": () => {
+    const e = current;
+    confirmThen({
+      title: "รีเซ็ตรหัสผ่านของ " + e.first_name + "?", go: "รีเซ็ตรหัสผ่าน",
+      text: "รหัสเดิมจะใช้ไม่ได้ทันที ระบบจะปลดล็อกบัญชีและออกรหัสชั่วคราวใหม่ให้",
+      run: async () => {
+        const r = await api("POST", "/employees/" + e.id + "/reset-password");
+        $("d-confirm").close();
+        $("d-emp").close();
+        showSecret("รีเซ็ตรหัสผ่านแล้ว", e.username || e.employee_code, r.temporary_password);
+      },
+    });
+  },
+  "ask-disable": () => {
+    const e = current;
+    confirmThen({
+      title: "ปิดบัญชีของ " + e.first_name + " " + e.last_name + "?", go: "ปิดบัญชี", danger: true,
+      text: "จะ login ไม่ได้อีก และเปิดบัญชีกลับจากหน้านี้ไม่ได้ ถ้ากำลังใช้งานอยู่ สิทธิ์เดิมจะหมดเมื่อ token หมดอายุ",
+      run: async () => {
+        await api("POST", "/employees/" + e.id + "/disable");
+        $("d-confirm").close();
+        $("d-emp").close();
+        await loadPeople();
+      },
+    });
+  },
+  copy: async (b) => {
+    try {
+      await navigator.clipboard.writeText($("secret").textContent);
+      b.textContent = "คัดลอกแล้ว";
+    } catch {
+      getSelection().selectAllChildren($("secret"));
+      b.textContent = "กด Ctrl+C เพื่อคัดลอก";
+    }
+  },
+  "secret-done": () => $("d-secret").close(),
+};
+
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  if (b.dataset.tab) show(b.dataset.tab);
+  else if ("close" in b.dataset) b.closest("dialog").close();
+  else actions[b.dataset.act]?.(b);
+});
+</script>
+</body>
+</html>

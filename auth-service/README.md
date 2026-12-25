@@ -19,6 +19,8 @@
 | `POST /login` `{username, password}` | – | token หรือ `403 password_change_required` |
 | `POST /password/change` `{username, old_password, new_password}` | – | 204 |
 | `GET /employees/me` | token ของผู้ใช้ | ข้อมูลของตัวเองครบทุก field รวมวันเกิด |
+| `GET /admin` | — | หน้าเว็บจัดการพนักงาน (`web/admin.html` ฝังใน binary) เรียก API ข้างล่างด้วย token ของคนที่ login |
+| `GET /employees` | `employees:read` | รายชื่อ + ค้นหา (`q`, `offset`, `limit`) ไม่มีวันเกิด · บันทึก log ทุกครั้ง |
 | `GET /employees/{id}` | `employees:read` | ชื่อ, สกุล, รหัสพนักงาน · ถ้ามี `employees:pii` จะเห็นวันเกิดด้วย และระบบจะบันทึก log ทุกครั้ง |
 | `POST /employees` | `employees:write` | สร้างพนักงานพร้อมรหัสชั่วคราว (แสดงครั้งเดียว) |
 | `POST /employees/{id}/reset-password` | `employees:write` | รหัสชั่วคราวใหม่ + ปลดล็อก |

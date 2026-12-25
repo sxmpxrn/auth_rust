@@ -546,3 +546,67 @@ async fn forwarded_for_only_believed_from_trusted_proxy() {
     let (st, _) = t.call_from(PROXY, None, "GET", "/healthz", None, None).await;
     assert_eq!(st, 200);
 }
+
+#[tokio::test]
+async fn hr_lists_and_searches_employees() {
+    let t = setup().await;
+    let ip = rand_ip();
+    let (emp_id, emp_u, emp_p) = t.user("employee", &ip).await;
+    let (hr_id, hr_u, hr_p) = t.user("hr", &ip).await;
+    let hr = t.token(&hr_u, &hr_p, &ip).await;
+
+    let (st, b) = t.call("GET", &format!("/employees?q={}", emp_u.to_uppercase()), &ip, Some(&hr), None).await;
+    assert_eq!(st, 200, "{b}");
+    assert_eq!(b["total"], 1);
+    assert_eq!(b["items"][0]["id"], emp_id.to_string());
+    assert_eq!(b["items"][0]["username"], emp_u);
+    assert!(b["items"][0].get("birth_date").is_none());
+    // audited, without the search text
+    let log = t.by_actor(hr_id, "employees_listed").await;
+    assert_eq!(log, vec![(None, Some("rows=1 offset=0 search=true".into()))]);
+
+    // paging; total covers every match
+    let (st, b) = t.call("GET", "/employees?limit=1", &ip, Some(&hr), None).await;
+    assert_eq!((st, b["items"].as_array().unwrap().len()), (200, 1));
+    assert!(b["total"].as_i64().unwrap() >= 2);
+    // `%` is a plain character, not a wildcard
+    let (_, b) = t.call("GET", "/employees?q=%25", &ip, Some(&hr), None).await;
+    assert_eq!(b["total"], 0);
+    for bad in ["limit=0", "limit=101", "offset=-1", "nope=1"] {
+        assert_eq!(t.call("GET", &format!("/employees?{bad}"), &ip, Some(&hr), None).await.0, 400, "{bad}");
+    }
+
+    // refused: plain employee (audited) and no token
+    let emp = t.token(&emp_u, &emp_p, &ip).await;
+    assert_eq!(t.call("GET", "/employees", &ip, Some(&emp), None).await.0, 403);
+    assert_eq!(t.by_actor(emp_id, "access_denied").await, vec![(None, Some("list_employees: missing employees:read".into()))]);
+    assert_eq!(t.call("GET", "/employees", &ip, None, None).await.0, 401);
+}
+
+#[tokio::test]
+async fn list_hides_usernames_without_pii_scope() {
+    let t = setup_with("employees:self employees:read").await;
+    let ip = rand_ip();
+    let (emp_id, emp_u, _) = t.user("employee", &ip).await;
+    let (_, hr_u, hr_p) = t.user("hr", &ip).await;
+    let hr = t.token(&hr_u, &hr_p, &ip).await;
+    // searching by username finds nothing: it must not confirm the username exists
+    let (st, b) = t.call("GET", &format!("/employees?q={emp_u}"), &ip, Some(&hr), None).await;
+    assert_eq!((st, b["total"].as_i64()), (200, Some(0)));
+    let code: String = sqlx::query_scalar("SELECT employee_code FROM employees WHERE id = $1").bind(emp_id).fetch_one(&t.app.db).await.unwrap();
+    let (_, b) = t.call("GET", &format!("/employees?q={code}"), &ip, Some(&hr), None).await;
+    assert_eq!(b["total"], 1);
+    assert!(b["items"][0].get("username").is_none());
+}
+
+#[tokio::test]
+async fn admin_page_is_served_with_strict_csp() {
+    let t = setup().await;
+    let mut req = Request::builder().uri("/admin").body(Body::empty()).unwrap();
+    req.extensions_mut().insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))));
+    let r = t.router.clone().oneshot(req).await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(r.headers()["content-type"].to_str().unwrap().starts_with("text/html"));
+    let csp = r.headers()["content-security-policy"].to_str().unwrap();
+    assert!(csp.starts_with("default-src 'none'") && csp.contains("frame-ancestors 'none'") && !csp.contains("unsafe"));
+}

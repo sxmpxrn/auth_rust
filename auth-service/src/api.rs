@@ -7,9 +7,10 @@ use crate::{
     guard::{Guard, Trigger, Verdict},
     proxy::{client_ip, TrustedProxies},
     sts_client::StsClient,
+    web,
 };
 use axum::{
-    extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, State},
+    extract::{ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, Query, State},
     http::{header, request::Parts, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -53,11 +54,12 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/login", post(login))
         .route("/password/change", post(change_password))
-        .route("/employees", post(create_employee))
+        .route("/employees", get(list_employees).post(create_employee))
         .route("/employees/me", get(get_me))
         .route("/employees/{id}", get(get_employee))
         .route("/employees/{id}/reset-password", post(reset_password))
         .route("/employees/{id}/disable", post(disable_employee))
+        .route("/admin", get(web::admin))
         .route("/healthz", get(|| async { "ok" }))
         .layer(middleware::from_fn(no_store))
         .layer(DefaultBodyLimit::max(16 * 1024))
@@ -613,6 +615,76 @@ async fn get_employee(State(app): State<Arc<App>>, caller: Caller, meta: Meta, P
     e.actor = Some(caller.0.sub.clone());
     app.log(e).await;
     Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ListReq {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    offset: u32,
+    #[serde(default = "default_page")]
+    limit: u32,
+}
+
+fn default_page() -> u32 { 50 }
+
+#[derive(Serialize)]
+struct ListResp {
+    /// matches in total, not just on this page
+    total: i64,
+    items: Vec<EmployeeOut>,
+}
+
+/// Directory for HR. Never includes birth dates; usernames need `employees:pii`, as in `get_employee`.
+async fn list_employees(State(app): State<Arc<App>>, caller: Caller, meta: Meta, Query(r): Query<ListReq>) -> ApiResult<Json<ListResp>> {
+    app.require(&caller, &meta, "employees:read", "list_employees", None).await?;
+    let q = r.q.trim();
+    if q.chars().count() > 100 || q.contains('\0') {
+        return Err(ApiError::BadRequest("คำค้นต้องยาวไม่เกิน 100 ตัวอักษร".into()));
+    }
+    if !(1..=100).contains(&r.limit) {
+        return Err(ApiError::BadRequest("limit ต้องเป็น 1–100".into()));
+    }
+    let pii = caller.0.has_scope("employees:pii");
+    // strpos, not LIKE: `%` and `_` typed by the user are plain characters.
+    // Without `pii` a username neither shows nor matches, so it can't be probed.
+    const MATCHES: &str = "FROM employees e LEFT JOIN credentials c ON c.employee_id = e.id
+         WHERE $1 = '' OR strpos(lower(e.employee_code), lower($1)) > 0
+            OR strpos(lower(e.first_name || ' ' || e.last_name), lower($1)) > 0
+            OR ($2 AND strpos(lower(c.username::text), lower($1)) > 0)";
+    let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {MATCHES}")).bind(q).bind(pii).fetch_one(&app.db).await?;
+    let rows = sqlx::query(&format!(
+        "SELECT e.id, e.employee_code, e.first_name, e.last_name, e.role, e.disabled_at IS NOT NULL AS disabled,
+                CASE WHEN $2 THEN c.username::text END AS username
+         {MATCHES} ORDER BY e.disabled_at IS NOT NULL, e.employee_code LIMIT $3 OFFSET $4"
+    ))
+    .bind(q)
+    .bind(pii)
+    .bind(i64::from(r.limit))
+    .bind(i64::from(r.offset))
+    .fetch_all(&app.db)
+    .await?;
+    let items: Vec<EmployeeOut> = rows
+        .iter()
+        .map(|r| EmployeeOut {
+            id: r.get("id"),
+            employee_code: r.get("employee_code"),
+            first_name: r.get("first_name"),
+            last_name: r.get("last_name"),
+            role: r.get("role"),
+            disabled: r.get("disabled"),
+            username: r.get("username"),
+            birth_date: None,
+        })
+        .collect();
+    let mut e = ev("employees_listed", &meta);
+    e.actor = Some(caller.0.sub.clone());
+    // the search text may be someone's name: record only that there was one
+    e.reason = Some(format!("rows={} offset={} search={}", items.len(), r.offset, !q.is_empty()));
+    app.log(e).await;
+    Ok(Json(ListResp { total, items }))
 }
 
 #[derive(Deserialize)]

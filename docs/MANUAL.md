@@ -95,8 +95,15 @@ cert ของ server ออกให้ `192.168.100.130`, `192.168.30.11`, `au
 
 ### 1.6 งานของ HR
 
+เปิด **`https://192.168.100.130:9444/admin`** ในเบราว์เซอร์แล้ว login ด้วยบัญชี HR (เครื่องต้องติดตั้ง `ca.crt` ก่อน ไม่อย่างนั้นเบราว์เซอร์จะเตือนเรื่อง cert)
+
+- ค้นหาและดูพนักงาน, เพิ่มพนักงาน, รีเซ็ตรหัสผ่าน และปิดบัญชีได้จากหน้านี้ พนักงานทั่วไปก็เข้าได้ แต่เห็นแค่ข้อมูลของตัวเองและหน้าเปลี่ยนรหัส
+- ถ้าใช้รหัสชั่วคราวอยู่ หน้านี้จะให้ตั้งรหัสใหม่ทันที
+- token ไม่ถูกเก็บลงเครื่อง ถ้า refresh หรือปิดแท็บต้อง login ใหม่ ใช้เสร็จให้กด "ออกจากระบบ"
+
 | งาน | endpoint |
 |---|---|
+| ดูรายชื่อและค้นหาพนักงาน | `GET /employees` |
 | สร้างพนักงาน (ได้รหัสชั่วคราวกลับมา **ครั้งเดียว**) | `POST /employees` |
 | ดูข้อมูลพนักงาน | `GET /employees/{id}` |
 | รีเซ็ตรหัสผ่าน (ได้รหัสชั่วคราวใหม่ ผู้ใช้ต้องเปลี่ยนตอน login) | `POST /employees/{id}/reset-password` |
@@ -126,9 +133,11 @@ cert ของ server ออกให้ `192.168.100.130`, `192.168.30.11`, `au
 | Method | Path | ต้องมี token | สิทธิ์ (scope) | สำเร็จ |
 |---|---|---|---|---|
 | GET | `/healthz` | ไม่ | ไม่ต้องมี | 200 `ok` |
+| GET | `/admin` | ไม่ (login ในหน้าเว็บ) | ไม่ต้องมี | 200 HTML |
 | POST | `/login` | ไม่ | ไม่ต้องมี | 200 |
 | POST | `/password/change` | ไม่ (ใช้รหัสเดิม) | ไม่ต้องมี | 204 |
 | GET | `/employees/me` | ✅ | token ของผู้ใช้ | 200 |
+| GET | `/employees` | ✅ | `employees:read` | 200 |
 | GET | `/employees/{id}` | ✅ | เป็นเจ้าของข้อมูล หรือมี `employees:read` | 200 |
 | POST | `/employees` | ✅ | `employees:write` | 201 |
 | POST | `/employees/{id}/reset-password` | ✅ | `employees:write` | 200 |
@@ -149,7 +158,7 @@ scope ของแต่ละ role:
 ```
 response 200:
 ```json
-{ "access_token": "eyJ...", "token_type": "Bearer", "expires_in": 300, "scope": "employees:self" }
+{ "access_token": "eyJ...", "token_type": "Bearer", "expires_in": 28800, "scope": "employees:self" }
 ```
 ถ้ายังไม่ได้เปลี่ยนรหัสชั่วคราว จะได้ **403** `password_change_required`
 
@@ -173,6 +182,12 @@ response 200:
 }
 ```
 `username` และ `birth_date` จะมีก็ต่อเมื่อดูข้อมูลของตัวเอง หรือผู้เรียกมี scope `employees:pii`
+
+**GET /employees** (HR) รับ query `q` (ค้นจากชื่อ, รหัสพนักงาน หรือ username), `offset` (เริ่มที่ 0) และ `limit` (1–100 ค่าเริ่มต้น 50)
+```json
+{ "total": 1, "items": [ { "id": "uuid", "employee_code": "EMP-0042", "first_name": "สมหญิง", "last_name": "ทดสอบ", "role": "employee", "disabled": false, "username": "somying.t" } ] }
+```
+ไม่มีวันเกิดในรายการนี้ ส่วน `username` จะแสดงและค้นได้ก็ต่อเมื่อมี scope `employees:pii` ทุกครั้งที่เรียก ระบบบันทึก `employees_listed` ใน audit log (ไม่บันทึกคำค้น)
 
 **POST /employees** (HR)
 ```json

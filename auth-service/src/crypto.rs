@@ -198,8 +198,9 @@ pub fn check_password_policy(password: &str, username: &str) -> Result<(), &'sta
         return Err("รหัสผ่านยาวเกิน 128 ตัวอักษร");
     }
     let lower = password.to_lowercase();
-    if !username.is_empty() && lower.contains(&username.to_lowercase()) {
-        return Err("รหัสผ่านต้องไม่มี username อยู่ข้างใน");
+    // containing the username is allowed (user's choice, 2026-12-25); being the username is not
+    if lower == username.to_lowercase() {
+        return Err("รหัสผ่านต้องไม่เหมือนกับ username");
     }
     // every character the same step from the one before: 0 = aaaaa, 1 = 12345, -1 = 54321
     let codes: Vec<i64> = lower.chars().map(|c| i64::from(u32::from(c))).collect();
@@ -247,7 +248,8 @@ mod tests {
         for easy in ["12345", "987654", "abcde", "EDCBA", "aaaaa", "Admin", "Password", "qwerty", "abc123"] {
             assert_eq!(check_password_policy(easy, "bob"), Err("รหัสผ่านนี้เดาง่ายเกินไป"), "{easy}");
         }
-        assert!(check_password_policy("bob-is-great-2026", "bob").is_err());
+        assert!(check_password_policy("bob-is-great-2026", "bob").is_ok());
+        assert_eq!(check_password_policy("Somying.T", "somying.t"), Err("รหัสผ่านต้องไม่เหมือนกับ username"));
         assert!(check_password_policy("password1234", "x").is_err());
         assert!(check_password_policy("tall-mango-river-42", "somchai").is_ok());
         assert_eq!(random_password(16).len(), 16);

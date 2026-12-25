@@ -102,8 +102,8 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
       <p>บัญชีนี้ใช้รหัสชั่วคราวอยู่ ต้องตั้งรหัสใหม่ก่อนใช้งาน</p>
       <p class="msg" role="status" hidden></p>
       <input name="username" autocomplete="username" hidden>
-      <label>รหัสใหม่ <small>อย่างน้อย 12 ตัวอักษร และต้องไม่มี username</small>
-        <input name="next" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+      <label>รหัสใหม่ <small>อย่างน้อย 5 ตัวอักษร ยิ่งยาวยิ่งปลอดภัย และต้องไม่มี username</small>
+        <input name="next" type="password" autocomplete="new-password" minlength="5" maxlength="128" required></label>
       <label>รหัสใหม่อีกครั้ง <input name="again" type="password" autocomplete="new-password" required></label>
       <button class="primary">ตั้งรหัสและเข้าสู่ระบบ</button>
       <button type="button" data-act="back">ยกเลิก</button>
@@ -154,8 +154,8 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
         <p class="msg" role="status" hidden></p>
         <input name="username" autocomplete="username" hidden>
         <label>รหัสปัจจุบัน <input name="old" type="password" autocomplete="current-password" required></label>
-        <label>รหัสใหม่ <small>อย่างน้อย 12 ตัวอักษร และต้องไม่มี username</small>
-          <input name="next" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+        <label>รหัสใหม่ <small>อย่างน้อย 5 ตัวอักษร ยิ่งยาวยิ่งปลอดภัย และต้องไม่มี username</small>
+          <input name="next" type="password" autocomplete="new-password" minlength="5" maxlength="128" required></label>
         <label>รหัสใหม่อีกครั้ง <input name="again" type="password" autocomplete="new-password" required></label>
         <button class="primary">เปลี่ยนรหัสผ่าน</button>
       </form>

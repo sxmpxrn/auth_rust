@@ -163,7 +163,25 @@ pub fn username_hmac(key: &[u8], username: &str) -> Vec<u8> {
 
 // ---------------- password policy ----------------
 
+/// Chosen by the user on 2026-12-25 (was 12). Short passwords are guessable, so `COMMON`,
+/// the straight-run check and the account lockout matter more than they used to.
+pub const MIN_PASSWORD_LEN: usize = 5;
+
+/// Lowercase. Straight runs (12345, abcdef) and one repeated character are caught by code below.
 const COMMON: &[&str] = &[
+    // short
+    "admin", "admin1", "admin12", "admin123", "admin1234", "administrator", "root1", "root123", "user1", "user123",
+    "guest", "guest123", "test1", "test123", "test1234", "hello", "hello123", "login", "login123", "welcome", "welcome1",
+    "welcome123", "password", "password1", "password12", "password123", "passw0rd", "p@ssw0rd", "p@ssword", "pass1",
+    "pass123", "pass1234", "changeme", "changeme123", "letmein", "letmein1", "secret", "secret123", "master", "default",
+    "qwert", "qwerty", "qwerty1", "qwerty12", "qwerty123", "qwertyui", "qwertyuiop", "asdfg", "asdfgh", "asdfghjkl",
+    "zxcvb", "zxcvbn", "zxcvbnm", "1qaz2wsx", "1q2w3e", "1q2w3e4r", "1q2w3e4r5t", "q1w2e3r4", "qazwsx", "zaq12wsx",
+    "abc12", "abc123", "abc1234", "abcd1234", "a1b2c3", "a12345", "a123456", "aa123456", "123abc", "1234a", "12345a",
+    "123456a", "12341234", "123123", "123321", "12321", "112233", "121212", "123654", "131313", "159753", "147258",
+    "147258369", "123qwe", "qwe123", "696969", "1234567890", "12345678910", "11223344", "1122334455", "iloveyou",
+    "iloveu", "monkey", "dragon", "sunshine", "princess", "football", "baseball", "superman", "batman", "shadow",
+    "thailand", "bangkok", "somchai", "sawasdee", "sawatdee", "company", "employee", "computer", "internet",
+    // 12 characters and up
     "123456789012", "1234567890123", "password1234", "password12345", "qwertyuiop12",
     "qwerty123456", "aaaaaaaaaaaa", "111111111111", "000000000000", "abcdefghijkl",
     "iloveyou1234", "admin1234567", "welcome12345", "letmein12345", "changeme1234",
@@ -173,8 +191,8 @@ const COMMON: &[&str] = &[
 /// NIST SP 800-63B style: length matters, composition rules don't.
 pub fn check_password_policy(password: &str, username: &str) -> Result<(), &'static str> {
     let n = password.chars().count();
-    if n < 12 {
-        return Err("รหัสผ่านต้องยาวอย่างน้อย 12 ตัวอักษร");
+    if n < MIN_PASSWORD_LEN {
+        return Err("รหัสผ่านต้องยาวอย่างน้อย 5 ตัวอักษร"); // keep in step with MIN_PASSWORD_LEN
     }
     if n > 128 {
         return Err("รหัสผ่านยาวเกิน 128 ตัวอักษร");
@@ -183,8 +201,10 @@ pub fn check_password_policy(password: &str, username: &str) -> Result<(), &'sta
     if !username.is_empty() && lower.contains(&username.to_lowercase()) {
         return Err("รหัสผ่านต้องไม่มี username อยู่ข้างใน");
     }
-    let first = lower.chars().next().unwrap_or(' ');
-    if COMMON.contains(&lower.as_str()) || lower.chars().all(|c| c == first) {
+    // every character the same step from the one before: 0 = aaaaa, 1 = 12345, -1 = 54321
+    let codes: Vec<i64> = lower.chars().map(|c| i64::from(u32::from(c))).collect();
+    let straight = [0, 1, -1].iter().any(|step| codes.windows(2).all(|w| w[1] - w[0] == *step));
+    if COMMON.contains(&lower.as_str()) || straight {
         return Err("รหัสผ่านนี้เดาง่ายเกินไป");
     }
     Ok(())
@@ -220,7 +240,13 @@ mod tests {
 
     #[test]
     fn policy() {
-        assert!(check_password_policy("short", "bob").is_err());
+        assert_eq!(MIN_PASSWORD_LEN, 5); // the messages in this file, admin.html and MANUAL.md say 5
+        assert!(check_password_policy("k7#m", "bob").is_err());
+        assert!(check_password_policy("k7#mq", "bob").is_ok());
+        assert!(check_password_policy("มะม่วง", "bob").is_ok()); // characters, not bytes
+        for easy in ["12345", "987654", "abcde", "EDCBA", "aaaaa", "Admin", "Password", "qwerty", "abc123"] {
+            assert_eq!(check_password_policy(easy, "bob"), Err("รหัสผ่านนี้เดาง่ายเกินไป"), "{easy}");
+        }
         assert!(check_password_policy("bob-is-great-2026", "bob").is_err());
         assert!(check_password_policy("password1234", "x").is_err());
         assert!(check_password_policy("tall-mango-river-42", "somchai").is_ok());
